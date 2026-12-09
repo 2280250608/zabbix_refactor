@@ -1,0 +1,83 @@
+"""
+مسئولیت: هماهنگ‌سازی Provisioning خودرو با اعتبارسنجی پیش از اجرا.
+
+تمام تنظیمات و منابع موردنیاز پیش از ایجاد Host بررسی می‌شوند.
+در صورت شکست Preflight هیچ عملیات تغییردهنده‌ای اجرا نخواهد شد.
+Rollback خودکار در مراحل بعدی انجام نمی‌شود.
+"""
+
+from application.provisioning.models import ProvisioningResult
+from application.provisioning.vehicle_service import VehicleService
+from application.provisioning.equipment_service import EquipmentService
+from application.provisioning.health_items import HealthItemService
+from application.provisioning.triggers import TriggerService
+
+
+class VehicleProvisioningService:
+    def __init__(
+        self,
+        vehicle_service=None,
+        equipment_service=None,
+        trigger_service=None,
+        health_item_service=None,
+    ):
+        self.vehicle_service = vehicle_service or VehicleService()
+        self.equipment_service = equipment_service
+        self.trigger_service = trigger_service or TriggerService()
+        self.health_item_service = health_item_service or HealthItemService()
+
+    def _preflight(self, vehicle):
+        if self.equipment_service is None:
+            raise RuntimeError(
+                "EquipmentService must be configured with Monitoring settings."
+            )
+
+        self.vehicle_service.validate_host_configuration()
+        self.equipment_service.validate_configuration()
+        self.trigger_service.validate(vehicle)
+
+        return {"validated": True}
+
+    def provision_vehicle(self, vehicle_id):
+        result = ProvisioningResult(vehicle_id=str(vehicle_id))
+        stage = "vehicle_configuration"
+
+        try:
+            vehicle = self.vehicle_service.build_vehicle_config(vehicle_id)
+            result.complete_stage(stage, vehicle)
+
+            stage = "preflight"
+            preflight_result = self._preflight(vehicle)
+            result.complete_stage(stage, preflight_result)
+
+            stage = "host"
+            host_id = self.vehicle_service.ensure_host(vehicle)
+            result.host_id = str(host_id)
+            result.complete_stage(stage, {"host_id": str(host_id)})
+
+            stage = "equipment"
+            equipment_result = self.equipment_service.configure(
+                host_id, vehicle
+            )
+            result.complete_stage(stage, equipment_result)
+
+            stage = "triggers"
+            trigger_result = self.trigger_service.configure(host_id, vehicle)
+            result.complete_stage(stage, trigger_result)
+
+            stage = "health_items"
+            health_result = self.health_item_service.configure(host_id)
+            result.complete_stage(stage, health_result)
+
+            result.success = True
+            return result
+
+        except Exception as error:
+            result.fail(stage, error)
+            return result
+
+    def provision_many(self, vehicle_ids):
+        return [
+            self.provision_vehicle(vehicle_id)
+            for vehicle_id in vehicle_ids
+        ]

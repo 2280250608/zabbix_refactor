@@ -1,0 +1,44 @@
+{
+  "name": "@fleet/ui-kit",
+  "version": "1.0.0",
+  "description": "Portable React and TypeScript UI components",
+  "license": "UNLICENSED",
+  "type": "module",
+  "main": "./index.cjs",
+  "module": "./index.js",
+  "types": "./types/components/index.d.ts",
+  "style": "./style.css",
+  "exports": {
+    ".": {
+      "types": "./types/components/index.d.ts",
+      "import": "./index.js",
+      "require": "./index.cjs"
+    },
+    "./style.css": {
+      "types": "./types/style-css.d.ts",
+      "default": "./style.css"
+    },
+    "./theme.css": {
+      "types": "./types/theme-css.d.ts",
+      "default": "./theme.css"
+    }
+  },
+  "files": [
+    "index.js",
+    "index.cjs",
+    "style.css",
+    "theme.css",
+    "types/**/*.d.ts",
+    "README.md",
+    "types/css.d.ts",
+    "types/style-css.d.ts",
+    "types/theme-css.d.ts"
+  ],
+  "sideEffects": [
+    "*.css"
+  ],
+  "peerDependencies": {
+    "react": ">=18.0.0",
+    "react-dom": ">=18.0.0"
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "vehicles": {
+    "1002": {
+      "alerts": {
+        "overnight": {
+          "active": false
+        },
+        "reboot": {
+          "active": false
+        }
+      },
+      "last_boot_timestamp": null,
+      "last_overnight_alert_boot": null,
+      "last_reboot_alert_boot": null,
+      "last_sample_clock": null,
+      "last_sample_itemid": null,
+      "last_sample_uptime": null
+    },
+    "1003": {
+      "alerts": {
+        "overnight": {
+          "active": false
+        },
+        "reboot": {
+          "active": false
+        }
+      },
+      "last_boot_timestamp": null,
+      "last_overnight_alert_boot": null,
+      "last_reboot_alert_boot": null,
+      "last_sample_clock": null,
+      "last_sample_itemid": null,
+      "last_sample_uptime": null
+    },
+    "1004": {
+      "alerts": {
+        "overnight": {
+          "active": false
+        },
+        "reboot": {
+          "active": false
+        }
+      },
+      "last_boot_timestamp": null,
+      "last_overnight_alert_boot": null,
+      "last_reboot_alert_boot": null,
+      "last_sample_clock": null,
+      "last_sample_itemid": null,
+      "last_sample_uptime": null
+    },
+    "1007": {
+      "alerts": {
+        "overnight": {
+          "active": false
+        },
+        "reboot": {
+          "active": false
+        }
+      },
+      "last_boot_timestamp": null,
+      "last_overnight_alert_boot": null,
+      "last_reboot_alert_boot": null,
+      "last_sample_clock": null,
+      "last_sample_itemid": null,
+      "last_sample_uptime": null
+    },
+    "1050": {
+      "alerts": {
+        "overnight": {
+          "active": false
+        },
+        "reboot": {
+          "active": false
+        }
+      },
+      "last_boot_timestamp": 1795598697,
+      "last_overnight_alert_boot": null,
+      "last_reboot_alert_boot": 1795316998,
+      "last_sample_clock": 1795606866,
+      "last_sample_itemid": "48238",
+      "last_sample_uptime": 8169,
+      "pending_alerts": {
+        "reboot": {
+          "boot_timestamp": 1795598697,
+          "detected_at": 1795598847
+        }
+      }
+    }
+  }
+}

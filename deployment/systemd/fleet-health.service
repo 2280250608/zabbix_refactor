@@ -1,0 +1,41 @@
+# مسئولیت: اجرای دائمی پردازشگر دوره‌ای سلامت ناوگان.
+# کاربر اجرا: monitoring
+# دسترسی تکمیلی: گروه zabbix برای خواندن API Token
+# حالت اجرا: فقط‌خواندنی؛ ارسال Trapper فعال نیست.
+# توقف: دریافت SIGTERM و خروج کنترل‌شده از Scheduler.
+
+[Unit]
+Description=Fleet Monitoring Health Scheduler
+Documentation=file:/opt/zabbix-monitoring-2/deployment/systemd/README.md
+After=network.target
+
+[Service]
+Type=simple
+
+User=monitoring
+Group=monitoring
+SupplementaryGroups=zabbix
+
+WorkingDirectory=/opt/zabbix-monitoring-2
+Environment=PYTHONUNBUFFERED=1
+
+ExecStart=/usr/bin/python3 -m interfaces.cli.health
+
+Restart=on-failure
+RestartSec=10
+
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/zabbix-monitoring-2/run
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=fleet-health
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,715 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { apiClient } from './runtime-adapter';
+import type { Status, Vehicle, FleetResponse } from "../shared/types/fleet";
+import { VehicleDetailsProvider, useVehicleDetails } from '../shared/components/VehicleDetails';
+import { FailureTrendPanel } from '../features/reports/components/FailureTrendPanel';
+import './fleet.css';
+
+type PageId = "dashboard" | "vehicles" | "alerts" | "equipment-history" | "startup";
+
+const STATUS_LABELS: Record<Status, string> = {
+  healthy: 'سالم',
+  problem: 'دارای مشکل',
+  unknown: 'بدون داده',
+  disconnected: 'قطع ارتباط',
+};
+
+const EQUIPMENT_LABELS = [
+  { key: 'router', label: 'روتر', icon: '◈' },
+  { key: 'nvr', label: 'دستگاه ضبط', icon: '▣' },
+  { key: 'cameras', label: 'دوربین‌ها', icon: '◎' },
+  { key: 'wifi', label: 'وای‌فای', icon: '⌁' },
+] as const;
+
+const PAGES: { id: PageId; title: string; subtitle: string }[] = [
+  { id: 'dashboard', title: 'داشبورد ناوگان', subtitle: 'نمای کلی سلامت خودروها و تجهیزات متصل' },
+  { id: 'vehicles', title: 'فهرست خودروها', subtitle: 'مشاهده و بررسی وضعیت خودروهای ثبت‌شده' },
+  { id: 'alerts', title: 'تاریخچه هشدارها', subtitle: 'سوابق هشدارها و رخدادهای ثبت‌شده' },
+  { id: 'equipment-history', title: 'تاریخچه تجهیزات', subtitle: 'گزارش وضعیت و خرابی تجهیزات در بازه زمانی' },
+  { id: 'startup', title: 'گزارش راه‌اندازی', subtitle: 'سوابق راه‌اندازی مجدد خودروها' },
+];
+
+function statusLabel(status?: Status) {
+  return status ? STATUS_LABELS[status] : 'نامشخص';
+}
+
+function formatTime(timestamp?: number) {
+  if (!timestamp) return '—';
+  return new Intl.DateTimeFormat('fa-IR', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(timestamp * 1000));
+}
+
+function Icon({ name }: { name: string }) {
+  const icons: Record<string, string> = {
+    dashboard: '▦',
+    vehicles: '▣',
+    alerts: '◉',
+    history: '◷',
+    startup: '↻',
+    fleet: 'F',
+    menu: '☰',
+    refresh: '↻',
+    search: '⌕',
+  };
+  return <span className="ui-icon" aria-hidden="true">{icons[name] || '·'}</span>;
+}
+
+function Metric({
+  label,
+  value,
+  tone,
+  icon,
+  hint,
+  breakdown,
+  secondary,
+}: {
+  label: string;
+  value: number;
+  tone: string;
+  icon: string;
+  hint: string;
+  breakdown?: { label: string; value: number }[];
+  secondary?: { label: string; value: number };
+}) {
+  return (
+    <article className={`metric-card metric-card--${tone}`}>
+      <div className="metric-card__top">
+        <span>{label}</span>
+        <span className="metric-card__icon">{icon}</span>
+      </div>
+      <strong className="metric-card__value" dir="ltr">{value.toLocaleString('fa-IR')}</strong>
+      {secondary && secondary.value > 0 && (
+        <div className="metric-card__secondary">
+          <span>{secondary.label}</span>
+          <b>{secondary.value.toLocaleString('fa-IR')}</b>
+        </div>
+      )}
+      {breakdown?.length ? (
+        <div className="metric-card__breakdown">
+          {breakdown.map((item) => (
+            <span key={item.label}>{item.label}: <b>{item.value.toLocaleString('fa-IR')}</b></span>
+          ))}
+        </div>
+      ) : (
+        <span className="metric-card__hint">{hint}</span>
+      )}
+    </article>
+  );
+}
+
+function StatusBadge({ status }: { status?: Status }) {
+  const value = status || 'unknown';
+  return (
+    <span className={`status-badge status-badge--${value}`}>
+      <span className="status-badge__dot" />
+      {statusLabel(value)}
+    </span>
+  );
+}
+
+function VehicleCard({ vehicle }: { vehicle: Vehicle }) {
+  const [expanded, setExpanded] = useState(false);
+  const { openVehicleDetails } = useVehicleDetails();
+
+  return (
+    <article className="vehicle-card">
+      <div className="vehicle-card__top">
+        <div className="vehicle-card__identity">
+          <div className="vehicle-card__avatar">▣</div>
+          <div>
+            <h3>{vehicle.name}</h3>
+            <span className="vehicle-card__id" dir="ltr">ID: {vehicle.vehicle_id}</span>
+          </div>
+        </div>
+        <div className="vehicle-card__actions">
+          <StatusBadge status={vehicle.health.status} />
+          <button type="button" className="vehicle-card__open"
+            onClick={() => openVehicleDetails(vehicle)}>
+            جزئیات کامل
+          </button>
+        </div>
+      </div>
+
+      <div className="vehicle-card__equipment">
+        {EQUIPMENT_LABELS.map(({ key, label, icon }) => {
+          const equipment = vehicle.equipment[key];
+          return (
+            <div className="equipment-item" key={key}>
+              <span className="equipment-item__icon">{icon}</span>
+              <span className="equipment-item__name">{label}</span>
+              <span className={`equipment-item__state equipment-item__state--${equipment?.status || 'unknown'}`}>
+                {statusLabel(equipment?.status)}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="vehicle-card__stats">
+        <span><b>{vehicle.problems_count}</b> مشکل</span>
+        <span><b>{vehicle.unknowns_count}</b> بدون داده</span>
+        <span><b>{vehicle.disconnected_count}</b> قطع ارتباط</span>
+      </div>
+
+      {(vehicle.health.problems?.length || vehicle.health.unknowns?.length) ? (
+        <div className="vehicle-card__details">
+          <button
+            type="button"
+            className="details-toggle"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded ? 'بستن جزئیات' : 'مشاهده جزئیات وضعیت'}
+            <span>{expanded ? '⌃' : '⌄'}</span>
+          </button>
+
+          {expanded ? (
+            <div className="details-content">
+              {vehicle.health.problems?.map((problem, index) => (
+                <div className="detail-line detail-line--problem" key={`p-${index}`}>
+                  <span>!</span>{problem.description}
+                </div>
+              ))}
+              {vehicle.health.unknowns?.map((item, index) => (
+                <div className="detail-line detail-line--unknown" key={`u-${index}`}>
+                  <span>?</span>{item}
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
+function FleetPage({
+  fleet,
+  loading,
+  error,
+  onRefresh,
+  refreshing,
+}: {
+  fleet: FleetResponse | null;
+  loading: boolean;
+  error: string;
+  onRefresh: () => void;
+  refreshing: boolean;
+}) {
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<'all' | Status>('all');
+
+  const vehicles = useMemo(() => {
+    if (!fleet) return [];
+    const query = search.trim().toLocaleLowerCase();
+
+    return fleet.vehicles.filter((vehicle) => {
+      const matchesSearch =
+        !query ||
+        vehicle.vehicle_id.toLocaleLowerCase().includes(query) ||
+        vehicle.name.toLocaleLowerCase().includes(query);
+
+      const matchesStatus =
+        filter === 'all' || vehicle.health.status === filter;
+
+      return matchesSearch && matchesStatus;
+    });
+  }, [fleet, search, filter]);
+
+  return (
+    <>
+      {fleet ? (
+        <section className="metrics-grid" aria-label="خلاصه وضعیت ناوگان">
+          <Metric label="کل خودروها" value={fleet.counts.total} tone="total" icon="▣" hint="خودروهای ثبت‌شده" />
+          <Metric label="سالم" value={fleet.counts.healthy} tone="healthy" icon="✓" hint="وضعیت عادی" />
+          <Metric label="دارای مشکل" value={fleet.counts.problem} tone="problem" icon="!" hint="نیازمند بررسی" />
+          <Metric label="قطع ارتباط" value={fleet.counts.disconnected} tone="disconnected" icon="⌁" hint="عدم پاسخ‌گویی روتر" />
+          <Metric label="بدون داده" value={fleet.counts.unknown} tone="unknown" icon="?" hint="داده ناکافی یا ناموجود" />
+        </section>
+      ) : null}
+
+      <section className="content-panel">
+        <div className="section-heading">
+          <div>
+            <span className="section-kicker">FLEET OVERVIEW</span>
+            <h2>وضعیت خودروها</h2>
+            <p>وضعیت سلامت و تجهیزات هر خودرو</p>
+          </div>
+          {fleet ? (
+            <span className="updated-at">
+              آخرین دریافت: {formatTime(fleet.generated_at)}
+            </span>
+          ) : null}
+        </div>
+
+        <div className="toolbar">
+          <div className="search-box">
+            <Icon name="search" />
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="جست‌وجوی نام یا شناسه خودرو..."
+              aria-label="جست‌وجوی خودرو"
+            />
+          </div>
+
+          <select
+            className="status-filter"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value as 'all' | Status)}
+            aria-label="فیلتر وضعیت"
+          >
+            <option value="all">همه وضعیت‌ها</option>
+            <option value="healthy">سالم</option>
+            <option value="problem">دارای مشکل</option>
+            <option value="disconnected">قطع ارتباط</option>
+            <option value="unknown">بدون داده</option>
+          </select>
+
+          <button className="button button--secondary toolbar-refresh" onClick={onRefresh} disabled={refreshing}>
+            <Icon name="refresh" />
+            {refreshing ? 'در حال دریافت' : 'بروزرسانی'}
+          </button>
+        </div>
+
+        {error ? (
+          <div className="state-panel state-panel--error" role="alert">
+            <strong>دریافت اطلاعات ناموفق بود</strong>
+            <p>{error}</p>
+            <button className="button button--primary" onClick={onRefresh}>تلاش مجدد</button>
+          </div>
+        ) : null}
+
+        {loading && !fleet ? (
+          <div className="state-panel">
+            <span className="loading-spinner" />
+            <strong>در حال دریافت اطلاعات ناوگان</strong>
+            <p>لطفاً چند لحظه صبر کنید</p>
+          </div>
+        ) : null}
+
+        {fleet && !vehicles.length ? (
+          <div className="state-panel">
+            <span className="state-panel__symbol">⌕</span>
+            <strong>خودرویی پیدا نشد</strong>
+            <p>فیلتر یا عبارت جست‌وجو را تغییر دهید.</p>
+          </div>
+        ) : null}
+
+        {vehicles.length ? (
+          <div className="vehicles-grid">
+            {vehicles.map((vehicle) => (
+              <VehicleCard key={vehicle.vehicle_id} vehicle={vehicle} />
+            ))}
+          </div>
+        ) : null}
+
+        {fleet ? (
+          <div className="list-footer">
+            نمایش {vehicles.length.toLocaleString('fa-IR')} از {fleet.vehicles.length.toLocaleString('fa-IR')} خودرو
+          </div>
+        ) : null}
+      </section>
+    </>
+  );
+}
+
+
+function Pagination({ page, totalPages, onPageChange }: {
+  page: number;
+  totalPages: number;
+  onPageChange: (page: number) => void;
+}) {
+
+  const start = Math.max(1, Math.min(page - 2, totalPages - 4));
+  const pages = Array.from({ length: Math.min(5, totalPages) }, (_, i) => start + i);
+
+  return (
+    <nav className="attention-pagination" aria-label="صفحه‌بندی خودروهای نیازمند بررسی" dir="rtl">
+      <button type="button" onClick={() => onPageChange(page - 1)} disabled={page === 1}>قبلی</button>
+      {pages.map(number => (
+        <button
+          type="button"
+          key={number}
+          className={number === page ? 'is-active' : ''}
+          aria-current={number === page ? 'page' : undefined}
+          onClick={() => onPageChange(number)}
+        >
+          {number.toLocaleString('fa-IR')}
+        </button>
+      ))}
+      <button type="button" onClick={() => onPageChange(page + 1)} disabled={page === totalPages}>بعدی</button>
+      <span>صفحه {page.toLocaleString('fa-IR')} از {totalPages.toLocaleString('fa-IR')}</span>
+    </nav>
+  );
+}
+
+function DashboardPage({ fleet }: { fleet: FleetResponse | null }) {
+  const { openVehicleDetails } = useVehicleDetails();
+  const [attentionPage, setAttentionPage] = useState(1);
+
+  const counts = fleet?.counts;
+  const total = counts?.total || 0;
+  const healthy = counts?.healthy || 0;
+  const problem = counts?.problem || 0;
+  const unknown = counts?.unknown || 0;
+  const disconnected = counts?.disconnected || 0;
+  const noData = (counts?.healthy_without_data ?? 0) + (counts?.problem_without_data ?? 0);
+  const denominator = Math.max(total, 1);
+  const noDataPercent = Math.min(100, noData / denominator * 100);
+
+  const distribution = [
+    { label: 'سالم', value: healthy, color: '#29c58a' },
+    { label: 'دارای مشکل', value: problem, color: '#f06b76' },
+    { label: 'نامشخص', value: unknown, color: '#8294aa' },
+    { label: 'قطع ارتباط', value: disconnected, color: '#eab75b' },
+  ];
+
+  const gradient = distribution.reduce((result, item, index) => {
+    const start = distribution.slice(0, index).reduce((sum, part) => sum + part.value, 0) / denominator * 100;
+    const end = start + item.value / denominator * 100;
+    return [...result, `${item.color} ${start}% ${end}%`];
+  }, [] as string[]).join(', ');
+
+  const hasNoData = (vehicle: Vehicle) =>
+    vehicle.equipment.router?.checks?.snmp?.status !== 'healthy';
+
+  const attentionVehicles = fleet?.vehicles.filter(
+    (vehicle) => vehicle.health.status !== 'healthy' || hasNoData(vehicle)
+  ) || [];
+  const attentionPageSize = 7;
+  const attentionTotalPages = Math.max(1, Math.ceil(attentionVehicles.length / attentionPageSize));
+  const visibleAttentionVehicles = attentionVehicles.slice(
+    (attentionPage - 1) * attentionPageSize,
+    attentionPage * attentionPageSize
+  );
+
+  useEffect(() => {
+    if (attentionPage > attentionTotalPages) setAttentionPage(attentionTotalPages);
+  }, [attentionPage, attentionTotalPages]);
+
+
+  return (
+    <>
+      <section className="legacy-kpi-grid" aria-label="خلاصه وضعیت ناوگان">
+        <div className="legacy-kpi-main">
+          <Metric
+            label="کل خودروها"
+            value={total}
+            tone="total"
+            icon="▣"
+            hint="خودروهای ثبت‌شده در سامانه"
+            secondary={{ label: 'نامشخص', value: unknown }}
+          />
+          <Metric
+            label="سالم"
+            value={healthy}
+            tone="healthy"
+            icon="✓"
+            hint="وضعیت عادی"
+            breakdown={[
+              { label: 'با داده', value: counts?.healthy_with_data ?? 0 },
+              { label: 'بدون داده', value: counts?.healthy_without_data ?? 0 },
+            ]}
+          />
+          <Metric
+            label="دارای مشکل"
+            value={problem}
+            tone="problem"
+            icon="!"
+            hint="نیازمند بررسی"
+            breakdown={[
+              { label: 'با داده', value: counts?.problem_with_data ?? 0 },
+              { label: 'بدون داده', value: counts?.problem_without_data ?? 0 },
+            ]}
+          />
+          <Metric label="قطع ارتباط" value={disconnected} tone="disconnected" icon="!" hint="عدم پاسخ‌گویی روتر" />
+        </div>
+
+        <div className="legacy-kpi-divider" aria-hidden="true" />
+
+        <div className="legacy-kpi-unknown">
+          <Metric label="بدون داده" value={noData} tone="unknown" icon="?" hint="فاقد داده SNMP روتر" />
+        </div>
+      </section>
+
+      <section className="legacy-overview-grid">
+        <article className="content-panel legacy-fleet-overview">
+          <div className="section-heading">
+            <div>
+              <span className="section-kicker">FLEET HEALTH</span>
+              <h2>سلامت کلی ناوگان</h2>
+              <p>توزیع خودروها بر اساس آخرین وضعیت معتبر</p>
+            </div>
+            <span className="legacy-live-tag"><i /> وضعیت جاری</span>
+          </div>
+
+          <div className="health-summary legacy-donut-layout">
+            <div
+              className="health-donut legacy-donut"
+              style={{ background: `conic-gradient(${gradient})` }}
+              aria-label={`توزیع سلامت ${total} خودرو؛ ${noData} خودرو بدون داده`}
+            >
+              <div
+                className="health-donut__data-ring"
+                style={{
+                  background: `conic-gradient(#9a6a3a 0 ${noDataPercent}%, rgba(154,106,58,.14) ${noDataPercent}% 100%)`,
+                }}
+                title={`بدون داده: ${noData}`}
+              />
+              <div className="health-donut__center">
+                <strong>{total.toLocaleString('fa-IR')}</strong>
+                <span>خودرو</span>
+              </div>
+            </div>
+            <div className="health-legend">
+              {distribution.map((item) => (
+                <div className="health-legend__item" key={item.label}>
+                  <span><i style={{ background: item.color }} />{item.label}</span>
+                  <strong>{item.value.toLocaleString('fa-IR')}</strong>
+                </div>
+              ))}
+              <div className="health-legend__item health-legend__item--no-data">
+                <span><i />بدون داده</span>
+                <strong>{noData.toLocaleString('fa-IR')}</strong>
+              </div>
+            </div>
+          </div>
+
+          <FailureTrendPanel client={apiClient} />
+        </article>
+
+        <article className="content-panel legacy-attention-panel">
+          <div className="section-heading">
+            <div>
+              <span className="section-kicker">FLEET ATTENTION</span>
+              <h2>نیازمند بررسی</h2>
+              <p>خودروهای دارای مشکل یا فاقد داده SNMP</p>
+            </div>
+            <span className="legacy-attention-count">{attentionVehicles.length.toLocaleString('fa-IR')}</span>
+          </div>
+
+          <div className="attention-list">
+            {visibleAttentionVehicles.map((vehicle) => (
+              <button type="button" className="attention-row" key={vehicle.vehicle_id} onClick={() => openVehicleDetails(vehicle)}>
+                <div>
+                  <strong>{vehicle.name}</strong>
+                </div>
+                <div className="attention-row__badges">
+                  <StatusBadge status={vehicle.health.status} />
+                  <span className={`attention-row__data-badge ${hasNoData(vehicle) ? 'attention-row__data-badge--missing' : 'attention-row__data-badge--available'}`}>
+                    {hasNoData(vehicle) ? 'بدون داده' : 'با داده'}
+                  </span>
+                </div>
+              </button>
+            ))}
+            {attentionVehicles.length === 0 && (
+              <div className="dashboard-empty">خودروی نیازمند بررسی ثبت نشده است.</div>
+            )}
+          </div>
+          <Pagination page={attentionPage} totalPages={attentionTotalPages} onPageChange={setAttentionPage} />
+        </article>
+      </section>
+    </>
+  );
+}
+
+function ComingSoonPage({ page }: { page: PageId }) {
+  const current = PAGES.find((item) => item.id === page)!;
+
+  return (
+    <section className="content-panel coming-soon">
+      <div className="coming-soon__icon">
+        {page === 'alerts' ? '◉' : page === 'startup' ? '↻' : '◷'}
+      </div>
+      <span className="section-kicker">MODULE</span>
+      <h2>{current.title}</h2>
+      <p>{current.subtitle}</p>
+      <div className="coming-soon__note">
+        این بخش در مرحله انتقال قابلیت‌های نسخه قبلی به کامپوننت‌های React است.
+        پس از اتصال API و انتقال منطق اصلی، در همین صفحه فعال خواهد شد.
+      </div>
+    </section>
+  );
+}
+
+export default function App() {
+  const [page, setPage] = useState<PageId>('dashboard');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [fleet, setFleet] = useState<FleetResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
+
+  const loadFleet = useCallback(async (initial = false) => {
+    if (initial) setLoading(true);
+    else setRefreshing(true);
+    setError('');
+
+    try {
+      const result = await apiClient.get('/api/fleet') as FleetResponse;
+
+      if (!result || !result.counts || !Array.isArray(result.vehicles)) {
+        throw new Error('ساختار پاسخ سرویس ناوگان معتبر نیست.');
+      }
+
+      setFleet(result);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'دریافت اطلاعات ناوگان ناموفق بود.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadFleet(true);
+    const timer = window.setInterval(() => void loadFleet(false), 30000);
+    return () => window.clearInterval(timer);
+  }, [loadFleet]);
+
+  const activePage = PAGES.find((item) => item.id === page)!;
+
+  function navigate(nextPage: PageId) {
+    setPage(nextPage);
+    setMobileMenuOpen(false);
+  }
+
+  return (
+    <VehicleDetailsProvider>
+    <div className="app-shell" dir="rtl">
+      {mobileMenuOpen ? (
+        <button
+          className="sidebar-backdrop"
+          aria-label="بستن منو"
+          onClick={() => setMobileMenuOpen(false)}
+        />
+      ) : null}
+
+      <aside className={`sidebar ${mobileMenuOpen ? 'sidebar--open' : ''}`}>
+        <div className="brand">
+          <div className="brand__mark"><Icon name="fleet" /></div>
+          <div className="brand__text">
+            <strong>FLEET MONITOR</strong>
+            <span>سامانه پایش ناوگان</span>
+          </div>
+          <button
+            className="sidebar__close"
+            type="button"
+            onClick={() => setMobileMenuOpen(false)}
+            aria-label="بستن منو"
+          >×</button>
+        </div>
+
+        <div className="sidebar__caption">منوی اصلی</div>
+        <nav className="main-nav" aria-label="منوی اصلی">
+          <button
+            className={`nav-link ${page === 'dashboard' ? 'nav-link--active' : ''}`}
+            onClick={() => navigate('dashboard')}
+          >
+            <Icon name="dashboard" /><span>داشبورد ناوگان</span>
+          </button>
+
+          <div className="nav-section-label">مدیریت خودروها</div>
+          <button
+            className={`nav-link ${page === 'vehicles' ? 'nav-link--active' : ''}`}
+            onClick={() => navigate('vehicles')}
+          >
+            <Icon name="vehicles" /><span>فهرست خودروها</span>
+          </button>
+
+          <div className="nav-section-label">گزارش‌ها</div>
+          <button
+            className={`nav-link ${page === 'alerts' ? 'nav-link--active' : ''}`}
+            onClick={() => navigate('alerts')}
+          >
+            <Icon name="alerts" /><span>تاریخچه هشدارها</span>
+          </button>
+          <button
+            className={`nav-link ${page === 'equipment-history' ? 'nav-link--active' : ''}`}
+            onClick={() => navigate('equipment-history')}
+          >
+            <Icon name="history" /><span>تاریخچه تجهیزات</span>
+          </button>
+          <button
+            className={`nav-link ${page === 'startup' ? 'nav-link--active' : ''}`}
+            onClick={() => navigate('startup')}
+          >
+            <Icon name="startup" /><span>گزارش راه‌اندازی</span>
+          </button>
+        </nav>
+
+        <div className="sidebar__bottom">
+          <div className="connection-card">
+            <span className={`connection-dot ${error ? 'connection-dot--offline' : fleet ? 'connection-dot--online' : ''}`} />
+            <div>
+              <strong>ارتباط با سرور</strong>
+              <span>{error ? 'خطا در دریافت اطلاعات' : fleet ? 'سرویس در دسترس' : 'در حال بررسی...'}</span>
+            </div>
+          </div>
+          <div className="sidebar__version">FLEET MONITORING · 1.0</div>
+        </div>
+      </aside>
+
+      <main className="main-area">
+        <header className="topbar">
+          <div className="topbar__title">
+            <button
+              className="mobile-menu-button"
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="باز کردن منو"
+            ><Icon name="menu" /></button>
+            <div>
+              <div className="breadcrumb">مدیریت ناوگان <span>/</span> {activePage.title}</div>
+              <h1>{activePage.title}</h1>
+              <p>{activePage.subtitle}</p>
+            </div>
+          </div>
+
+          <div className="topbar__actions">
+            <div className="server-time">
+              <span className="server-time__icon">◷</span>
+              <div>
+                <small>آخرین بروزرسانی</small>
+                <strong>{fleet ? formatTime(fleet.generated_at) : 'در انتظار داده'}</strong>
+              </div>
+            </div>
+            <button
+              className="button button--primary"
+              onClick={() => void loadFleet(false)}
+              disabled={refreshing}
+            >
+              <Icon name="refresh" />
+              بروزرسانی
+            </button>
+          </div>
+        </header>
+
+        <div className="page-content" key={page}>
+          {page === 'dashboard' ? (
+            <DashboardPage fleet={fleet} />
+          ) : page === 'vehicles' ? (
+            <FleetPage
+              fleet={fleet}
+              loading={loading}
+              error={error}
+              onRefresh={() => void loadFleet(false)}
+              refreshing={refreshing}
+            />
+          ) : (
+            <ComingSoonPage page={page} />
+          )}
+        </div>
+
+        <footer className="app-footer">
+          <span>Fleet Monitoring Platform</span>
+          <span>داده‌ها از سامانه مانیتورینگ Zabbix دریافت می‌شوند</span>
+        </footer>
+      </main>
+    </div>
+    </VehicleDetailsProvider>
+  );
+}

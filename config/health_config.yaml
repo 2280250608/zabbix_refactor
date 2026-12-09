@@ -1,0 +1,63 @@
+# تنظیمات نمونه Health؛ مقادیر بر اساس تنظیمات تأییدشده مبدأ هستند.
+
+health:
+  evaluation_interval: 60
+  data_timeout: 180
+  problem_severity_threshold: 2
+  unknown_if_no_data: true
+  # در پیاده‌سازی فعلی مبدأ این گزینه خوانده نمی‌شود.
+  # رفتار واقعی: disconnected > problem > unknown > healthy
+  status_precedence: problem_over_unknown
+
+equipment_rules:
+  router:
+    enabled: true
+    required: true
+    data_timeout: 180
+    health_triggers:
+      include:
+        - "Mikrotik: Unavailable by ICMP ping"
+        - "Mikrotik: High ICMP ping loss"
+        - "Mikrotik: High ICMP ping response time"
+    wifi:
+      enabled: true
+      interface_name: "wifi1"
+      interface_status_affects_health: false
+      client_disconnect_affects_health: false
+      max_connected_devices: 1
+      device_count_warning_affects_health: false
+    lte:
+      enabled: false
+
+  nvr:
+    enabled: true
+    required: true
+    data_timeout: 180
+    health_triggers:
+      include:
+        - "NVR: Device unreachable"
+        - "NVR: HTTP service unavailable"
+        - "NVR: RTSP service unavailable"
+
+  cameras:
+    enabled: true
+    required: true
+    minimum_healthy: 3
+    count: 3
+    data_timeout: 360
+
+  board:
+    enabled: false
+    required: false
+    data_timeout: 180
+
+  pos:
+    enabled: false
+    required: false
+    data_timeout: 180
+
+status_rules:
+  healthy: "سالم"
+  problem: "دارای مشکل"
+  unknown: "بدون داده"
+  disconnected: "قطع ارتباط"

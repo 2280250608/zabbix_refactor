@@ -1,0 +1,53 @@
+import type { ReactNode } from 'react';
+
+export interface MetricBreakdownItem {
+  label: string;
+  value: number;
+}
+
+export interface MetricProps {
+  label: string;
+  value: number;
+  tone: string;
+  icon: ReactNode;
+  hint: string;
+  breakdown?: MetricBreakdownItem[];
+  secondary?: MetricBreakdownItem;
+}
+
+export function Metric({
+  label,
+  value,
+  tone,
+  icon,
+  hint,
+  breakdown,
+  secondary,
+}: MetricProps) {
+  return (
+    <article className={`metric-card metric-card--${tone}`}>
+      <div className="metric-card__top">
+        <span>{label}</span>
+        <span className="metric-card__icon">{icon}</span>
+      </div>
+      <strong className="metric-card__value" dir="ltr">{value.toLocaleString('fa-IR')}</strong>
+      <div className="metric-card__details">
+        {secondary && secondary.value > 0 && (
+          <div className="metric-card__secondary">
+            <span>{secondary.label}</span>
+            <b>{secondary.value.toLocaleString('fa-IR')}</b>
+          </div>
+        )}
+        {breakdown?.length ? (
+          <div className="metric-card__breakdown">
+            {breakdown.map((item) => (
+              <span key={item.label}>{item.label}: <b>{item.value.toLocaleString('fa-IR')}</b></span>
+            ))}
+          </div>
+        ) : (
+          <span className="metric-card__hint">{hint}</span>
+        )}
+      </div>
+    </article>
+  );
+}

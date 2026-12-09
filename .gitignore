@@ -1,0 +1,11 @@
+# مسئولیت: جلوگیری از ورود فایل‌های موقت و محرمانه به مخزن.
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.env
+.env.*
+*.log
+run/*.lock
+/config/monitoring_config.json

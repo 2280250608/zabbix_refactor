@@ -1,0 +1,114 @@
+"""
+مسئولیت: آزمون دریافت فهرست خودروهای فعال از Zabbix.
+وظایف: بررسی گروه، فیلتر Hostهای فعال و حذف نام‌های غیرعددی.
+وابستگی‌ها: unittest و HostRepository.
+محدودیت: تمام پاسخ‌های Zabbix ساختگی هستند.
+"""
+
+import unittest
+
+from infrastructure.zabbix.repositories.host_repository import HostRepository
+
+
+class FakeClient:
+    def __init__(self):
+        self.config = {"zabbix": {"host_group": "vehicles"}}
+        self.calls = []
+
+    def api_call(self, method, params):
+        self.calls.append((method, params))
+
+        if method == "hostgroup.get":
+            return [{"groupid": "20", "name": "vehicles"}]
+
+        if method == "host.get":
+            return [
+                {
+                    "hostid": "1050",
+                    "host": "1050",
+                    "name": "Vehicle 1050",
+                    "status": "0",
+                },
+                {
+                    "hostid": "1002",
+                    "host": "1002",
+                    "name": "Vehicle 1002",
+                    "status": "0",
+                },
+                {
+                    "hostid": "1003",
+                    "host": "1003",
+                    "name": "Vehicle 1003",
+                    "status": "1",
+                },
+                {
+                    "hostid": "1",
+                    "host": "Zabbix server",
+                    "name": "Zabbix server",
+                    "status": "0",
+                },
+                {
+                    "hostid": "1007",
+                    "host": "1007",
+                    "name": "Vehicle 1007",
+                    "status": "0",
+                },
+                {
+                    "hostid": "1002",
+                    "host": "1002",
+                    "name": "Vehicle 1002",
+                    "status": "0",
+                },
+            ]
+
+        raise AssertionError("Unexpected API method: " + method)
+
+
+class HostRepositoryVehicleListTests(unittest.TestCase):
+    def test_returns_only_active_numeric_hosts_sorted(self):
+        client = FakeClient()
+        repository = HostRepository(client=client)
+
+        result = repository.get_active_vehicle_ids()
+
+        self.assertEqual(result, ["1002", "1007", "1050"])
+        self.assertEqual(
+            [call[0] for call in client.calls],
+            ["hostgroup.get", "host.get"],
+        )
+        self.assertEqual(
+            client.calls[1][1]["groupids"],
+            ["20"],
+        )
+
+    def test_returns_complete_active_vehicle_hosts(self):
+        client = FakeClient()
+        repository = HostRepository(client=client)
+
+        result = repository.get_active_vehicle_hosts()
+
+        self.assertEqual(
+            [host["host"] for host in result],
+            ["1002", "1007", "1050"],
+        )
+        self.assertEqual(
+            result[0],
+            {
+                "hostid": "1002",
+                "host": "1002",
+                "name": "Vehicle 1002",
+                "status": "0",
+            },
+        )
+
+    def test_missing_group_configuration_is_rejected(self):
+        client = FakeClient()
+        client.config = {"zabbix": {}}
+        repository = HostRepository(client=client)
+
+        with self.assertRaises(RuntimeError):
+            repository.get_active_vehicle_ids()
+
+
+if __name__ == "__main__":
+    unittest.main()

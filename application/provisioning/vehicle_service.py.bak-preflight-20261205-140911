@@ -1,0 +1,35 @@
+"""
+مسئولیت: آماده‌سازی Host مربوط به یک خودرو.
+وظایف: تولید مشخصات شبکه خودرو و ایجاد یا استفاده مجدد از Host.
+وابستگی‌ها: VehicleNetworkConfig و HostRepository.
+محدودیت: Host موجود در این مرحله فقط استفاده مجدد می‌شود؛ Drift آن اصلاح نمی‌شود.
+"""
+
+from domain.vehicles.value_objects import VehicleNetworkConfig
+from infrastructure.zabbix.repositories.host_repository import HostRepository
+
+
+class VehicleService:
+    def __init__(self, host_repository=None):
+        self.host_repository = host_repository or HostRepository()
+
+    def build_vehicle_config(self, vehicle_id):
+        return VehicleNetworkConfig.from_vehicle_id(vehicle_id).to_dict()
+
+    def validate_host_configuration(self):
+        validator = getattr(
+            self.host_repository,
+            "validate_vehicle_host_configuration",
+            None,
+        )
+        if not callable(validator):
+            raise RuntimeError(
+                "Host repository does not support provisioning preflight."
+            )
+        return validator()
+
+    def ensure_host(self, vehicle):
+        return self.host_repository.create_vehicle_host(
+            vehicle["vehicle_id"],
+            vehicle["router_ip"],
+        )

@@ -1,0 +1,42 @@
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  padding: 6px 9px;
+  border: 1px solid transparent;
+  border-radius: 20px;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.status-badge__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.status-badge--success {
+  border-color: var(--ui-badge-success-border, rgba(43, 197, 139, .2));
+  background: var(--ui-badge-success-background, rgba(43, 197, 139, .10));
+  color: var(--ui-badge-success-text, #55d5a5);
+}
+
+.status-badge--danger {
+  border-color: var(--ui-badge-danger-border, rgba(240, 113, 123, .2));
+  background: var(--ui-badge-danger-background, rgba(240, 113, 123, .10));
+  color: var(--ui-badge-danger-text, #f28b93);
+}
+
+.status-badge--neutral {
+  border-color: var(--ui-badge-neutral-border, rgba(157, 174, 195, .2));
+  background: var(--ui-badge-neutral-background, rgba(157, 174, 195, .10));
+  color: var(--ui-badge-neutral-text, #aab9ca);
+}
+
+.status-badge--warning {
+  border-color: var(--ui-badge-warning-border, rgba(232, 184, 95, .2));
+  background: var(--ui-badge-warning-background, rgba(232, 184, 95, .10));
+  color: var(--ui-badge-warning-text, #eac16f);
+}

@@ -1,0 +1,137 @@
+import { useMemo, useState } from 'react';
+import type { FleetResponse, Status } from '../../../shared/types/fleet';
+import { Metric } from '../../../shared/components/Metric';
+import { Icon } from '../../../shared/components/Icon';
+import { formatTime } from '../../../shared/utils/format-time';
+import { VehicleCard } from '../components/VehicleCard';
+
+export function VehiclesPage({
+  fleet,
+  loading,
+  error,
+  onRefresh,
+  refreshing,
+}: {
+  fleet: FleetResponse | null;
+  loading: boolean;
+  error: string;
+  onRefresh: () => void;
+  refreshing: boolean;
+}) {
+  const [search, setSearch] = useState('');
+  const [filter, setFilter] = useState<'all' | Status>('all');
+
+  const vehicles = useMemo(() => {
+    if (!fleet) return [];
+    const query = search.trim().toLocaleLowerCase();
+
+    return fleet.vehicles.filter((vehicle) => {
+      const matchesSearch =
+        !query ||
+        vehicle.vehicle_id.toLocaleLowerCase().includes(query) ||
+        vehicle.name.toLocaleLowerCase().includes(query);
+
+      const matchesStatus =
+        filter === 'all' || vehicle.health.status === filter;
+
+      return matchesSearch && matchesStatus;
+    });
+  }, [fleet, search, filter]);
+
+  return (
+    <>
+      {fleet ? (
+        <section className="metrics-grid" aria-label="خلاصه وضعیت ناوگان">
+          <Metric label="کل خودروها" value={fleet.counts.total} tone="total" icon="▣" hint="خودروهای ثبت‌شده" />
+          <Metric label="سالم" value={fleet.counts.healthy} tone="healthy" icon="✓" hint="وضعیت عادی" />
+          <Metric label="دارای مشکل" value={fleet.counts.problem} tone="problem" icon="!" hint="نیازمند بررسی" />
+          <Metric label="قطع ارتباط" value={fleet.counts.disconnected} tone="disconnected" icon="⌁" hint="عدم پاسخ‌گویی روتر" />
+          <Metric label="بدون داده" value={fleet.counts.unknown} tone="unknown" icon="?" hint="داده ناکافی یا ناموجود" />
+        </section>
+      ) : null}
+
+      <section className="content-panel">
+        <div className="section-heading">
+          <div>
+            <span className="section-kicker">FLEET OVERVIEW</span>
+            <h2>وضعیت خودروها</h2>
+            <p>وضعیت سلامت و تجهیزات هر خودرو</p>
+          </div>
+          {fleet ? (
+            <span className="updated-at">
+              آخرین دریافت: {formatTime(fleet.generated_at)}
+            </span>
+          ) : null}
+        </div>
+
+        <div className="toolbar">
+          <div className="search-box">
+            <Icon name="search" />
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="جست‌وجوی نام یا شناسه خودرو..."
+              aria-label="جست‌وجوی خودرو"
+            />
+          </div>
+
+          <select
+            className="status-filter"
+            value={filter}
+            onChange={(event) => setFilter(event.target.value as 'all' | Status)}
+            aria-label="فیلتر وضعیت"
+          >
+            <option value="all">همه وضعیت‌ها</option>
+            <option value="healthy">سالم</option>
+            <option value="problem">دارای مشکل</option>
+            <option value="disconnected">قطع ارتباط</option>
+            <option value="unknown">بدون داده</option>
+          </select>
+
+          <button className="button button--secondary toolbar-refresh" onClick={onRefresh} disabled={refreshing}>
+            <Icon name="refresh" />
+            {refreshing ? 'در حال دریافت' : 'بروزرسانی'}
+          </button>
+        </div>
+
+        {error ? (
+          <div className="state-panel state-panel--error" role="alert">
+            <strong>دریافت اطلاعات ناموفق بود</strong>
+            <p>{error}</p>
+            <button className="button button--primary" onClick={onRefresh}>تلاش مجدد</button>
+          </div>
+        ) : null}
+
+        {loading && !fleet ? (
+          <div className="state-panel">
+            <span className="loading-spinner" />
+            <strong>در حال دریافت اطلاعات ناوگان</strong>
+            <p>لطفاً چند لحظه صبر کنید</p>
+          </div>
+        ) : null}
+
+        {fleet && !vehicles.length ? (
+          <div className="state-panel">
+            <span className="state-panel__symbol">⌕</span>
+            <strong>خودرویی پیدا نشد</strong>
+            <p>فیلتر یا عبارت جست‌وجو را تغییر دهید.</p>
+          </div>
+        ) : null}
+
+        {vehicles.length ? (
+          <div className="vehicles-grid">
+            {vehicles.map((vehicle) => (
+              <VehicleCard key={vehicle.vehicle_id} vehicle={vehicle} />
+            ))}
+          </div>
+        ) : null}
+
+        {fleet ? (
+          <div className="list-footer">
+            نمایش {vehicles.length.toLocaleString('fa-IR')} از {fleet.vehicles.length.toLocaleString('fa-IR')} خودرو
+          </div>
+        ) : null}
+      </section>
+    </>
+  );
+}

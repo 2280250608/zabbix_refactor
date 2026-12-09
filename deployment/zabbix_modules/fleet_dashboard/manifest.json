@@ -1,0 +1,27 @@
+{
+  "manifest_version": 1,
+  "id": "fleet_dashboard",
+  "name": "Fleet Dashboard",
+  "namespace": "FleetDashboard",
+  "version": "1.0.0",
+  "author": "Fleet Monitoring",
+  "description": "Fleet monitoring integration for Zabbix.",
+  "actions": {
+    "fleet.api": {
+      "class": "Api",
+      "layout": null
+    },
+    "fleet.dashboard": {
+      "class": "Dashboard",
+      "layout": "layout.htmlpage",
+      "view": "fleet.dashboard"
+    },
+    "fleet.asset": {
+      "class": "Asset",
+      "layout": null
+    }
+  },
+  "config": {
+    "access_enabled": false
+  }
+}

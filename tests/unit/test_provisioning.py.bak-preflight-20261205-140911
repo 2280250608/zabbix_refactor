@@ -1,0 +1,655 @@
+"""
+مسئولیت: آزمون واحد چرخه Provisioning خودرو.
+وظایف:
+- آزمون Repositoryهای Item و Trigger با Mock
+- آزمون تطبیق و همگام‌سازی Triggerها
+- آزمون ایجاد Health Trapper Item بدون Interface
+- آزمون پیکربندی NVR و دوربین‌ها
+- آزمون ترتیب مراحل و مدیریت خطا در Provisioning
+وابستگی‌ها: unittest و unittest.mock و ماژول‌های داخلی پروژه.
+محدودیت: هیچ ارتباط واقعی با Zabbix یا تجهیزات برقرار نمی‌کند.
+"""
+
+import unittest
+from unittest.mock import Mock, call
+
+from application.provisioning.triggers import TriggerService
+from application.provisioning.health_items import (
+    HealthItemService,
+    HEALTH_ITEMS,
+)
+from application.provisioning.equipment_service import EquipmentService
+from application.provisioning.service import VehicleProvisioningService
+from infrastructure.zabbix.repositories.trigger_repository import (
+    TriggerRepository,
+)
+from infrastructure.zabbix.repositories.item_repository import (
+    ItemRepository,
+)
+from infrastructure.zabbix.exceptions import ZabbixResponseError
+
+
+VEHICLE = {
+    "vehicle_id": "1050",
+    "router_ip": "192.168.150.1",
+    "nvr_ip": "192.168.150.205",
+    "cameras": [
+        "192.168.150.208",
+        "192.168.150.209",
+        "192.168.150.210",
+    ],
+}
+
+TRIGGER_DEFINITIONS = [
+    {
+        "name": "NVR: Device unreachable",
+        "expression": "max(/{host}/icmpping[{nvr_ip}],#3)=0",
+        "priority": 4,
+        "status": 0,
+    },
+    {
+        "name": "Camera 1: Unreachable",
+        "expression": "max(/{host}/icmpping[{camera1_ip}],#3)=0",
+        "priority": 2,
+        "status": 0,
+    },
+]
+
+
+class FakeClient:
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = []
+
+    def api_call(self, method, params):
+        self.calls.append((method, params))
+        response = self.responses.pop(0)
+
+        if isinstance(response, Exception):
+            raise response
+
+        return response
+
+
+class TriggerRepositoryTests(unittest.TestCase):
+
+    def test_get_by_host_uses_expected_api_parameters(self):
+        client = FakeClient([[]])
+        repository = TriggerRepository(client=client)
+
+        self.assertEqual(repository.get_by_host("10648"), [])
+
+        method, params = client.calls[0]
+        self.assertEqual(method, "trigger.get")
+        self.assertEqual(params["hostids"], ["10648"])
+        self.assertTrue(params["expandExpression"])
+        self.assertIn("expression", params["output"])
+
+    def test_create_returns_trigger_id(self):
+        client = FakeClient([{"triggerids": ["501"]}])
+        repository = TriggerRepository(client=client)
+
+        result = repository.create(
+            "Test trigger",
+            "last(/1050/icmpping)=0",
+            3,
+            0,
+        )
+
+        self.assertEqual(result, "501")
+        method, params = client.calls[0]
+        self.assertEqual(method, "trigger.create")
+        self.assertEqual(params["priority"], 3)
+        self.assertEqual(params["status"], 0)
+
+    def test_create_rejects_invalid_response(self):
+        repository = TriggerRepository(
+            client=FakeClient([{"triggerids": []}])
+        )
+
+        with self.assertRaises(ZabbixResponseError):
+            repository.create("Test", "last(/1050/x)=0", 2, 0)
+
+    def test_update_returns_trigger_id(self):
+        client = FakeClient([{"triggerids": ["501"]}])
+        repository = TriggerRepository(client=client)
+
+        result = repository.update(
+            "501",
+            {"priority": 4},
+        )
+
+        self.assertEqual(result, "501")
+        self.assertEqual(
+            client.calls[0],
+            ("trigger.update", {"triggerid": "501", "priority": 4}),
+        )
+
+    def test_update_rejects_invalid_response(self):
+        repository = TriggerRepository(
+            client=FakeClient([{}])
+        )
+
+        with self.assertRaises(ZabbixResponseError):
+            repository.update("501", {"priority": 4})
+
+
+class TriggerServiceTests(unittest.TestCase):
+
+    def make_service(self, existing):
+        repository = Mock()
+        repository.get_by_host.return_value = existing
+
+        service = TriggerService(
+            repository=repository,
+            definitions=TRIGGER_DEFINITIONS,
+        )
+        return service, repository
+
+    def test_creates_missing_triggers(self):
+        service, repository = self.make_service([])
+
+        result = service.configure("10648", VEHICLE)
+
+        self.assertEqual(result, {
+            "created": 2,
+            "unchanged": 0,
+            "updated": 0,
+            "mismatched": 0,
+            "total": 2,
+        })
+        self.assertEqual(repository.create.call_count, 2)
+        repository.update.assert_not_called()
+
+    def test_unchanged_triggers_are_not_updated(self):
+        existing = [
+            {
+                "triggerid": "1",
+                "description": "NVR: Device unreachable",
+                "expression": "max(/1050/icmpping[192.168.150.205], #3)=0",
+                "priority": "4",
+                "status": "0",
+            },
+            {
+                "triggerid": "2",
+                "description": "Camera 1: Unreachable",
+                "expression": "max(/1050/icmpping[192.168.150.208],#3)=0",
+                "priority": "2",
+                "status": "0",
+            },
+        ]
+
+        service, repository = self.make_service(existing)
+        result = service.configure("10648", VEHICLE)
+
+        self.assertEqual(result["unchanged"], 2)
+        self.assertEqual(result["created"], 0)
+        repository.create.assert_not_called()
+        repository.update.assert_not_called()
+
+    def test_changed_trigger_is_updated(self):
+        existing = [
+            {
+                "triggerid": "1",
+                "description": "NVR: Device unreachable",
+                "expression": "last(/1050/icmpping)=0",
+                "priority": "3",
+                "status": "0",
+            },
+            {
+                "triggerid": "2",
+                "description": "Camera 1: Unreachable",
+                "expression": "max(/1050/icmpping[192.168.150.208],#3)=0",
+                "priority": "2",
+                "status": "0",
+            },
+        ]
+
+        service, repository = self.make_service(existing)
+        result = service.configure("10648", VEHICLE)
+
+        self.assertEqual(result["updated"], 1)
+        repository.update.assert_called_once_with(
+            "1",
+            {
+                "expression": "max(/1050/icmpping[192.168.150.205],#3)=0",
+                "priority": 4,
+            },
+        )
+
+    def test_duplicate_description_is_not_modified_or_deleted(self):
+        existing = [
+            {
+                "triggerid": "1",
+                "description": "NVR: Device unreachable",
+                "expression": "old",
+                "priority": "4",
+                "status": "0",
+            },
+            {
+                "triggerid": "2",
+                "description": "NVR: Device unreachable",
+                "expression": "old",
+                "priority": "4",
+                "status": "0",
+            },
+        ]
+
+        service, repository = self.make_service(existing)
+        result = service.configure("10648", VEHICLE)
+
+        self.assertEqual(result["mismatched"], 1)
+        repository.update.assert_not_called()
+        repository.create.assert_called_once()
+
+    def test_invalid_camera_count_is_rejected(self):
+        service = TriggerService(
+            repository=Mock(),
+            definitions=TRIGGER_DEFINITIONS,
+        )
+        vehicle = dict(VEHICLE)
+        vehicle["cameras"] = ["192.168.150.208"]
+
+        with self.assertRaises(ValueError):
+            service.configure("10648", vehicle)
+
+
+class ItemRepositoryTrapperTests(unittest.TestCase):
+
+    def test_creates_trapper_without_interface_id(self):
+        client = FakeClient([
+            [],
+            {"itemids": ["701"]},
+        ])
+        repository = ItemRepository(client=client)
+
+        item_id, created = repository.ensure_trapper_item(
+            host_id="10648",
+            name="Vehicle: Overall Health",
+            key="vehicle.health.status",
+        )
+
+        self.assertEqual(item_id, "701")
+        self.assertTrue(created)
+
+        method, params = client.calls[1]
+        self.assertEqual(method, "item.create")
+        self.assertNotIn("interfaceid", params)
+        self.assertEqual(params["type"], 2)
+        self.assertEqual(params["value_type"], 3)
+        self.assertEqual(params["history"], "30d")
+        self.assertEqual(params["trends"], "365d")
+
+    def test_reuses_compatible_trapper_item(self):
+        client = FakeClient([[
+            {
+                "itemid": "701",
+                "type": "2",
+                "value_type": "3",
+            }
+        ]])
+        repository = ItemRepository(client=client)
+
+        item_id, created = repository.ensure_trapper_item(
+            "10648",
+            "Vehicle: Overall Health",
+            "vehicle.health.status",
+        )
+
+        self.assertEqual(item_id, "701")
+        self.assertFalse(created)
+        self.assertEqual(len(client.calls), 1)
+
+    def test_rejects_incompatible_item_type(self):
+        client = FakeClient([[
+            {
+                "itemid": "701",
+                "type": "0",
+                "value_type": "3",
+            }
+        ]])
+        repository = ItemRepository(client=client)
+
+        with self.assertRaises(RuntimeError):
+            repository.ensure_trapper_item(
+                "10648",
+                "Vehicle: Overall Health",
+                "vehicle.health.status",
+            )
+
+    def test_rejects_incompatible_value_type(self):
+        client = FakeClient([[
+            {
+                "itemid": "701",
+                "type": "2",
+                "value_type": "0",
+            }
+        ]])
+        repository = ItemRepository(client=client)
+
+        with self.assertRaises(RuntimeError):
+            repository.ensure_trapper_item(
+                "10648",
+                "Vehicle: Overall Health",
+                "vehicle.health.status",
+            )
+
+    def test_rejects_missing_creation_id(self):
+        client = FakeClient([[], {"itemids": []}])
+        repository = ItemRepository(client=client)
+
+        with self.assertRaises(ZabbixResponseError):
+            repository.ensure_trapper_item(
+                "10648",
+                "Vehicle: Overall Health",
+                "vehicle.health.status",
+            )
+
+
+class HealthItemServiceTests(unittest.TestCase):
+
+    def test_configures_all_four_health_items(self):
+        repository = Mock()
+        repository.ensure_trapper_item.side_effect = [
+            ("1", True),
+            ("2", False),
+            ("3", True),
+            ("4", False),
+        ]
+
+        service = HealthItemService(repository=repository)
+        result = service.configure("10648")
+
+        self.assertEqual(result, {
+            "created": 2,
+            "existing": 2,
+        })
+        self.assertEqual(
+            repository.ensure_trapper_item.call_count,
+            len(HEALTH_ITEMS),
+        )
+
+        for invocation in repository.ensure_trapper_item.call_args_list:
+            self.assertEqual(
+                invocation.kwargs["history"],
+                "30d",
+            )
+            self.assertEqual(
+                invocation.kwargs["trends"],
+                "365d",
+            )
+
+
+class EquipmentServiceTests(unittest.TestCase):
+
+    def setUp(self):
+        self.host_repository = Mock()
+        self.item_repository = Mock()
+        self.host_repository.get_or_create_agent_interface.return_value = "20"
+        self.host_repository.get_agent_interface.return_value = "10"
+
+        self.config = {
+            "monitoring": {
+                "history": "30d",
+                "icmp_interval": "1m",
+                "service_interval": "2m",
+            },
+            "camera": {
+                "snapshot_interval": "5m",
+                "history": "7d",
+            },
+        }
+
+        self.service = EquipmentService(
+            host_repository=self.host_repository,
+            item_repository=self.item_repository,
+            config=self.config,
+        )
+
+    def test_configures_nvr_items(self):
+        result = self.service.configure_nvr(
+            "10648",
+            "192.168.150.205",
+        )
+
+        self.assertEqual(len(result), 3)
+        self.host_repository.get_or_create_agent_interface.assert_called_once_with(
+            "10648",
+            "192.168.150.205",
+        )
+
+        calls = self.item_repository.ensure_item.call_args_list
+        self.assertEqual(len(calls), 3)
+
+        expected_keys = [
+            "icmpping[192.168.150.205]",
+            "net.tcp.service[http,192.168.150.205,80]",
+            "net.tcp.service[tcp,192.168.150.205,554]",
+        ]
+        self.assertEqual(
+            [item.kwargs["key"] for item in calls],
+            expected_keys,
+        )
+
+        for item in calls:
+            self.assertEqual(item.kwargs["interface_id"], "20")
+            self.assertEqual(item.kwargs["item_type"], 3)
+            self.assertEqual(item.kwargs["history"], "30d")
+
+    def test_configures_camera_ping_and_snapshot(self):
+        result = self.service.configure_camera(
+            "10648",
+            1,
+            "192.168.150.208",
+        )
+
+        self.assertEqual(set(result), {"ping", "snapshot"})
+        self.host_repository.get_agent_interface.assert_called_once_with(
+            "10648"
+        )
+
+        calls = self.item_repository.ensure_item.call_args_list
+        self.assertEqual(len(calls), 2)
+
+        ping = calls[0].kwargs
+        snapshot = calls[1].kwargs
+
+        self.assertEqual(ping["interface_id"], "10")
+        self.assertEqual(ping["item_type"], 3)
+        self.assertEqual(ping["key"], "icmpping[192.168.150.208]")
+
+        self.assertEqual(snapshot["interface_id"], "10")
+        self.assertEqual(snapshot["item_type"], 10)
+        self.assertEqual(
+            snapshot["key"],
+            "camera_snapshot_check[192.168.150.208]",
+        )
+        self.assertEqual(snapshot["interval"], "5m")
+        self.assertEqual(snapshot["history"], "7d")
+
+    def test_configures_one_nvr_and_three_cameras(self):
+        result = self.service.configure("10648", VEHICLE)
+
+        self.assertEqual(set(result), {"nvr", "cameras"})
+        self.assertEqual(len(result["nvr"]), 3)
+        self.assertEqual(len(result["cameras"]), 3)
+        self.assertEqual(self.item_repository.ensure_item.call_count, 9)
+
+    def test_rejects_missing_monitoring_configuration(self):
+        service = EquipmentService(
+            host_repository=self.host_repository,
+            item_repository=self.item_repository,
+            config={},
+        )
+
+        with self.assertRaises(ValueError):
+            service.configure_nvr(
+                "10648",
+                "192.168.150.205",
+            )
+
+        self.host_repository.get_or_create_agent_interface.assert_not_called()
+
+
+class VehicleProvisioningServiceTests(unittest.TestCase):
+
+    def make_service(self):
+        vehicle_service = Mock()
+        vehicle_service.build_vehicle_config.return_value = dict(VEHICLE)
+        vehicle_service.ensure_host.return_value = "10648"
+
+        equipment_service = Mock()
+        equipment_service.configure.return_value = {"equipment": "ok"}
+
+        trigger_service = Mock()
+        trigger_service.configure.return_value = {"created": 9}
+
+        health_service = Mock()
+        health_service.configure.return_value = {"created": 4}
+
+        service = VehicleProvisioningService(
+            vehicle_service=vehicle_service,
+            equipment_service=equipment_service,
+            trigger_service=trigger_service,
+            health_item_service=health_service,
+        )
+
+        return (
+            service,
+            vehicle_service,
+            equipment_service,
+            trigger_service,
+            health_service,
+        )
+
+    def test_successful_provisioning_runs_all_stages_in_order(self):
+        (
+            service,
+            vehicle_service,
+            equipment_service,
+            trigger_service,
+            health_service,
+        ) = self.make_service()
+
+        result = service.provision_vehicle("1050")
+
+        self.assertTrue(result.success)
+        self.assertIsNone(result.failed_stage)
+        self.assertEqual(result.host_id, "10648")
+        self.assertEqual(
+            list(result.stages),
+            [
+                "vehicle_configuration",
+                "preflight",
+                "host",
+                "equipment",
+                "triggers",
+                "health_items",
+            ],
+        )
+
+        vehicle_service.build_vehicle_config.assert_called_once_with("1050")
+        vehicle_service.ensure_host.assert_called_once()
+        equipment_service.configure.assert_called_once_with(
+            "10648",
+            VEHICLE,
+        )
+        trigger_service.configure.assert_called_once_with(
+            "10648",
+            VEHICLE,
+        )
+        health_service.configure.assert_called_once_with("10648")
+
+    def test_missing_equipment_service_stops_before_host_creation(self):
+        vehicle_service = Mock()
+        vehicle_service.build_vehicle_config.return_value = dict(VEHICLE)
+
+        trigger_service = Mock()
+        health_service = Mock()
+
+        service = VehicleProvisioningService(
+            vehicle_service=vehicle_service,
+            trigger_service=trigger_service,
+            health_item_service=health_service,
+        )
+
+        result = service.provision_vehicle("1050")
+
+        self.assertFalse(result.success)
+        self.assertEqual(result.failed_stage, "preflight")
+        self.assertIn("EquipmentService", result.error)
+        vehicle_service.ensure_host.assert_not_called()
+        trigger_service.configure.assert_not_called()
+        health_service.configure.assert_not_called()
+
+    def test_equipment_failure_stops_later_stages(self):
+        (
+            service,
+            vehicle_service,
+            equipment_service,
+            trigger_service,
+            health_service,
+        ) = self.make_service()
+
+        equipment_service.configure.side_effect = RuntimeError(
+            "Equipment failure"
+        )
+
+        result = service.provision_vehicle("1050")
+
+        self.assertFalse(result.success)
+        self.assertEqual(result.failed_stage, "equipment")
+        self.assertEqual(result.stages["equipment"]["status"], "failed")
+        trigger_service.configure.assert_not_called()
+        health_service.configure.assert_not_called()
+
+    def test_trigger_failure_stops_health_stage(self):
+        (
+            service,
+            vehicle_service,
+            equipment_service,
+            trigger_service,
+            health_service,
+        ) = self.make_service()
+
+        trigger_service.configure.side_effect = RuntimeError(
+            "Trigger failure"
+        )
+
+        result = service.provision_vehicle("1050")
+
+        self.assertFalse(result.success)
+        self.assertEqual(result.failed_stage, "triggers")
+        health_service.configure.assert_not_called()
+
+    def test_provision_many_continues_after_vehicle_failure(self):
+        (
+            service,
+            vehicle_service,
+            equipment_service,
+            trigger_service,
+            health_service,
+        ) = self.make_service()
+
+        vehicle_service.build_vehicle_config.side_effect = [
+            RuntimeError("Invalid vehicle"),
+            dict(VEHICLE),
+        ]
+
+        results = service.provision_many(["900", "1050"])
+
+        self.assertEqual(len(results), 2)
+        self.assertFalse(results[0].success)
+        self.assertEqual(
+            results[0].failed_stage,
+            "vehicle_configuration",
+        )
+        self.assertTrue(results[1].success)
+        self.assertEqual(
+            vehicle_service.build_vehicle_config.call_count,
+            2,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

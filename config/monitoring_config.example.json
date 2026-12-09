@@ -1,0 +1,30 @@
+{
+  "_description": "نمونه تنظیمات سامانه؛ مقادیر محرمانه واقعی را در این فایل قرار ندهید.",
+  "zabbix": {
+    "api_url": "http://127.0.0.1/zabbix/api_jsonrpc.php",
+    "token_file": "/etc/zabbix/api_token",
+    "host_group": "vehicles"
+  },
+  "notifications": {
+    "bale": {
+      "enabled": false,
+      "token": "",
+      "chat_id": "",
+      "timeout": 15
+    }
+  },
+  "monitoring": {
+    "history": "30d",
+    "icmp_interval": "1m",
+    "service_interval": "2m"
+  },
+  "camera": {
+    "snapshot_interval": "5m",
+    "history": "7d",
+    "protocol": "http",
+    "snapshot_path": "/cgi-bin/snapshot.cgi?channel=1",
+    "credentials_file": "config/camera_credentials.json",
+    "request_timeout": 15,
+    "max_workers": 12
+  }
+}

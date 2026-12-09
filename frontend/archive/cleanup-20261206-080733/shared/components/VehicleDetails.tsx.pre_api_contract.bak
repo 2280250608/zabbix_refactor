@@ -1,0 +1,350 @@
+import {
+  createContext, useCallback, useContext, useEffect,
+  useMemo, useRef, useState, type ReactNode,
+} from 'react';
+import { apiClient } from '../../app/runtime-adapter';
+
+interface VehicleSummary {
+  vehicle_id: string;
+  name: string;
+  health: { status: string };
+}
+
+interface DetailsContextValue {
+  openVehicleDetails: (vehicle: VehicleSummary) => void;
+}
+
+const DetailsContext = createContext<DetailsContextValue | null>(null);
+
+function statusClass(value: unknown): string {
+  return ['healthy', 'problem', 'unknown', 'disconnected'].includes(String(value))
+    ? String(value)
+    : 'unknown';
+}
+
+function statusLabel(value: unknown): string {
+  const labels: Record<string, string> = {
+    healthy: 'سالم',
+    problem: 'دارای مشکل',
+    unknown: 'بدون داده',
+    disconnected: 'قطع ارتباط',
+  };
+  return labels[statusClass(value)];
+}
+
+function formatAge(seconds: unknown): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(Number(seconds))) {
+    return 'ثبت نشده';
+  }
+
+  const age = Math.max(0, Number(seconds));
+  if (age < 60) return `${Math.floor(age)} ثانیه قبل`;
+  if (age < 3600) return `${Math.floor(age / 60)} دقیقه قبل`;
+  if (age < 86400) return `${Math.floor(age / 3600)} ساعت قبل`;
+  return `${Math.floor(age / 86400)} روز قبل`;
+}
+
+function formatDuration(seconds: unknown): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(Number(seconds))) {
+    return 'داده در دسترس نیست';
+  }
+
+  let remaining = Math.floor(Math.max(0, Number(seconds)));
+  const units: [number, string][] = [
+    [86400, 'روز'], [3600, 'ساعت'], [60, 'دقیقه'], [1, 'ثانیه'],
+  ];
+
+  const parts: string[] = [];
+  for (const [size, unit] of units) {
+    const value = Math.floor(remaining / size);
+    if (value > 0) {
+      parts.push(`${value.toLocaleString('fa-IR')} ${unit}`);
+      remaining %= size;
+    }
+  }
+  return parts.length ? parts.slice(0, 2).join(' و ') : '۰ ثانیه';
+}
+
+function formatDate(value: unknown): string {
+  if (value === null || value === undefined || value === '') {
+    return 'داده در دسترس نیست';
+  }
+
+  const date = typeof value === 'number' || /^\d+(\.\d+)?$/.test(String(value))
+    ? new Date(Number(value) * 1000)
+    : new Date(String(value));
+
+  return Number.isNaN(date.getTime())
+    ? 'داده در دسترس نیست'
+    : date.toLocaleString('fa-IR');
+}
+
+function StatusPill({ value }: { value?: unknown }) {
+  const status = statusClass(value);
+  return (
+    <span className={`status-pill ${status}`}>
+      <span className="status-dot" />
+      {statusLabel(status)}
+    </span>
+  );
+}
+
+function CheckRow({ title, item }: { title: string; item: any }) {
+  const status = statusClass(item?.status);
+  return (
+    <div className="check-row">
+      <span>{title}</span>
+      <span className={`${status}-label`}>
+        {statusLabel(status)}
+        {item?.age_seconds != null ? ` · ${formatAge(item.age_seconds)}` : ''}
+      </span>
+    </div>
+  );
+}
+
+function EquipmentCard({
+  title, icon, status, children,
+}: {
+  title: string;
+  icon: string;
+  status: unknown;
+  children: ReactNode;
+}) {
+  return (
+    <article className="equipment-card">
+      <div className="equipment-head">
+        <div className="equipment-title">
+          <span className="equipment-icon">{icon}</span>
+          {title}
+        </div>
+        <StatusPill value={status} />
+      </div>
+      <div className="check-list">{children}</div>
+    </article>
+  );
+}
+
+function EquipmentGrid({ equipment }: { equipment: any }) {
+  const router = equipment?.router || {};
+  const wifi = equipment?.wifi || {};
+  const nvr = equipment?.nvr || {};
+  const cameraGroup = equipment?.cameras || {};
+  const cameras = Array.isArray(cameraGroup.cameras) ? cameraGroup.cameras : [];
+
+  const uptime = router.uptime || {};
+  const uptimeText = uptime.fresh
+    ? formatDuration(uptime.uptime_seconds)
+    : uptime.age_seconds != null ? 'داده قدیمی' : 'داده در دسترس نیست';
+
+  const bootTimeText = !uptime.fresh
+    ? uptime.age_seconds != null ? 'داده قدیمی' : 'داده در دسترس نیست'
+    : uptime.last_boot_timestamp != null
+      ? `${formatDate(uptime.last_boot_timestamp)} (تخمینی)`
+      : 'داده در دسترس نیست';
+
+  const snmpTime = router.last_successful_snmp
+    ? formatDate(router.last_successful_snmp)
+    : 'سابقه موفق در دسترس نیست';
+
+  const responseText = router.response_time_ms != null
+    ? `${Number(router.response_time_ms).toLocaleString('fa-IR')} میلی‌ثانیه`
+    : 'داده در دسترس نیست';
+
+  const nvrChecks = nvr.checks || {};
+
+  return (
+    <div className="equipment-grid">
+      <EquipmentCard title="روتر MikroTik" icon="⌁" status={router.status}>
+        <CheckRow title="دسترسی SNMP" item={router} />
+        <CheckRow title="Ping روتر" item={router.ping} />
+        <div className="check-row">
+          <span>مدت روشن‌بودن</span><span>{uptimeText}</span>
+        </div>
+        <div className="check-row">
+          <span>آخرین زمان روشن‌شدن</span><span>{bootTimeText}</span>
+        </div>
+        <div className="check-row">
+          <span>آخرین دسترسی موفق SNMP</span><span>{snmpTime}</span>
+        </div>
+        <div className="check-row">
+          <span>زمان پاسخ Ping</span><span>{responseText}</span>
+        </div>
+        <div className="check-row">
+          <span>وضعیت اینترنت</span>
+          <span className="unknown-label">مانیتور نمی‌شود</span>
+        </div>
+      </EquipmentCard>
+
+      <EquipmentCard title="شبکه Wi-Fi" icon="◉" status={wifi.status}>
+        <CheckRow title="وضعیت رابط بی‌سیم" item={wifi} />
+      </EquipmentCard>
+
+      <EquipmentCard title="دستگاه NVR" icon="▤" status={nvr.status}>
+        <CheckRow title="Ping" item={nvrChecks.ping} />
+        <CheckRow title="سرویس HTTP" item={nvrChecks.http} />
+        <CheckRow title="سرویس RTSP" item={nvrChecks.rtsp} />
+      </EquipmentCard>
+
+      {cameras.map((camera: any, index: number) => (
+        <EquipmentCard
+          key={`${camera.number ?? index}`}
+          title={`دوربین ${camera.number ?? index + 1}`}
+          icon="◉"
+          status={camera.status}
+        >
+          <CheckRow title="Ping" item={camera.ping} />
+          <CheckRow title="دریافت تصویر (Snapshot)" item={camera.snapshot} />
+        </EquipmentCard>
+      ))}
+
+      {!equipment?.router && !equipment?.wifi && !equipment?.nvr && cameras.length === 0 && (
+        <div className="empty-state equipment-empty">
+          اطلاعات تجهیزات در دسترس نیست
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function VehicleDetailsProvider({ children }: { children: ReactNode }) {
+  const [selected, setSelected] = useState<VehicleSummary | null>(null);
+  const [details, setDetails] = useState<any>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const requestId = useRef(0);
+
+  const close = useCallback(() => {
+    requestId.current += 1;
+    setSelected(null);
+    setDetails(null);
+    setError('');
+    setLoading(false);
+  }, []);
+
+  const openVehicleDetails = useCallback(async (vehicle: VehicleSummary) => {
+    const request = ++requestId.current;
+    setSelected(vehicle);
+    setDetails(null);
+    setError('');
+    setLoading(true);
+
+    try {
+      const result = await apiClient.get('/api/vehicle', { id: vehicle.vehicle_id });
+      if (request === requestId.current) {
+        const payload = result as any;
+        setDetails(payload?.vehicle || payload);
+      }
+    } catch (err) {
+      if (request === requestId.current) {
+        setError(err instanceof Error ? err.message : 'دریافت جزئیات خودرو ناموفق بود.');
+      }
+    } finally {
+      if (request === requestId.current) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!selected) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') close();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selected, close]);
+
+  const contextValue = useMemo(
+    () => ({ openVehicleDetails }),
+    [openVehicleDetails],
+  );
+
+  const health = details?.health || {};
+  const healthStatus = statusClass(health.status || selected?.health.status);
+  const equipment = details?.equipment || {};
+
+  let noticeClass = 'success';
+  let noticeText = 'وضعیت کلی سلامت خودرو سالم است و داده سلامت در بازه مجاز دریافت شده است.';
+
+  if (healthStatus === 'disconnected') {
+    noticeClass = 'disconnected';
+    noticeText = 'ارتباط روتر قطع است؛ وضعیت تجهیزات متصل به روتر در این شرایط قابل ارزیابی نیست.';
+  } else if (healthStatus === 'problem') {
+    noticeClass = 'danger';
+    noticeText = 'حداقل یک تجهیز این خودرو دارای اختلال است. تجهیزات دارای مشکل را در کارت‌های زیر بررسی کن.';
+  } else if (healthStatus === 'unknown' || health.fresh === false) {
+    noticeClass = 'warning';
+    noticeText = `گزارش سلامت به‌روز برای این خودرو در دسترس نیست. زمان سپری‌شده از آخرین گزارش: ${formatAge(health.age_seconds)}. وضعیت تجهیزات زیر جداگانه و بر اساس آخرین داده دریافتی نمایش داده می‌شود.`;
+  }
+
+  return (
+    <DetailsContext.Provider value={contextValue}>
+      {children}
+
+      {selected && (
+        <div
+          className="vehicle-detail-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) close();
+          }}
+        >
+          <section
+            className="vehicle-detail-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="vehicle-detail-title"
+            dir="rtl"
+          >
+            <header className="vehicle-modal-header">
+              <div className="vehicle-modal-heading">
+                <h2 id="vehicle-detail-title">خودرو {selected.vehicle_id}</h2>
+                <span>
+                  آخرین ارزیابی سلامت: {formatDate(health.last_update ?? health.calculated_at)}
+                </span>
+              </div>
+              <div className="vehicle-modal-actions">
+                <StatusPill value={healthStatus} />
+                <button type="button" className="modal-close" onClick={close} aria-label="بستن">
+                  ×
+                </button>
+              </div>
+            </header>
+
+            <div className="vehicle-modal-body">
+              {loading && (
+                <div className="vehicle-detail__state">
+                  <span className="loading-spinner" />
+                  در حال دریافت جزئیات تجهیزات...
+                </div>
+              )}
+
+              {error && (
+                <div className="vehicle-detail__error" role="alert">
+                  {error}
+                  <button type="button" onClick={() => void openVehicleDetails(selected)}>
+                    تلاش مجدد
+                  </button>
+                </div>
+              )}
+
+              {details && !loading && (
+                <>
+                  <div className={`health-notice ${noticeClass}`}>
+                    {noticeText}
+                  </div>
+                  <EquipmentGrid equipment={equipment} />
+                </>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+    </DetailsContext.Provider>
+  );
+}
+
+export function useVehicleDetails() {
+  const context = useContext(DetailsContext);
+  if (!context) {
+    throw new Error('useVehicleDetails must be used inside VehicleDetailsProvider');
+  }
+  return context;
+}

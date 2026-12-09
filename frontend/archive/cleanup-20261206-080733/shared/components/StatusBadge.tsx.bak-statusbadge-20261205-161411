@@ -1,0 +1,12 @@
+import type { Status } from '../types/fleet';
+import { statusLabel } from '../utils/status';
+
+export function StatusBadge({ status }: { status?: Status }) {
+  const value = status || 'unknown';
+  return (
+    <span className={`status-badge status-badge--${value}`}>
+      <span className="status-badge__dot" />
+      {statusLabel(value)}
+    </span>
+  );
+}

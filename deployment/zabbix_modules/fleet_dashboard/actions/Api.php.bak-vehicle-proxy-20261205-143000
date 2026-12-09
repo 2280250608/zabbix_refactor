@@ -1,0 +1,260 @@
+<?php declare(strict_types = 0);
+
+/**
+ * مسئولیت: واسط ارتباطی احراز‌شده بین Zabbix و سرویس HTTP ناوگان.
+ *
+ * وظایف:
+ * - پذیرش فقط مسیر مجاز تأیید هشدار
+ * - محدودکردن عملیات به درخواست POST
+ * - دریافت هویت کاربر از نشست معتبر Zabbix
+ * - ارسال درخواست به سرویس محلی روی loopback
+ * - انتقال پاسخ و کد وضعیت سرویس به Zabbix
+ *
+ * وابستگی‌ها:
+ * - CController و CControllerResponseData
+ * - CWebUser
+ * - Modules\FleetDashboard\Access
+ * - سرویس HTTP محلی روی 127.0.0.1:8765
+ *
+ * محدودیت‌ها:
+ * - فقط مسیر /api/reboot-alert/ack پشتیبانی می‌شود.
+ * - این کنترلر خودش عملیات ACK را اجرا نمی‌کند.
+ * - اجرای ACK و ارسال Trapper بر عهده سرویس Python است.
+ */
+
+namespace Modules\FleetDashboard\Actions;
+
+use CController;
+use CControllerResponseData;
+use CWebUser;
+use Modules\FleetDashboard\Access;
+
+class Api extends CController {
+
+    protected function init() {
+        $this->disableSIDValidation();
+    }
+
+    protected function checkInput() {
+        return $this->validateInput([
+            'path' => 'required|string',
+            'query' => 'string'
+        ]);
+    }
+
+    protected function checkPermissions() {
+        return Access::hasAccess();
+    }
+
+    private function respond(int $status, array $payload): void {
+        http_response_code($status);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        header('X-Content-Type-Options: nosniff');
+
+        echo json_encode($payload, JSON_UNESCAPED_UNICODE);
+
+        $this->setResponse(new CControllerResponseData([]));
+    }
+
+    protected function doAction() {
+        $path = $this->getInput('path', '');
+
+        /*
+         * گزارش فقط از طریق GET و پس از عبور از کنترل دسترسی Zabbix
+         * به Backend محلی ارسال می‌شود.
+         */
+        if ($path === '/api/report') {
+            if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
+                $this->respond(405, ['error' => 'Method not allowed']);
+                return;
+            }
+
+            $raw_query = $this->getInput('query', '');
+
+            if (!is_string($raw_query) || strlen($raw_query) > 4096) {
+                $this->respond(400, ['error' => 'Invalid report query']);
+                return;
+            }
+
+            // فرانت‌اند علامت ? را نیز در query رمزگذاری می‌کند.
+            $raw_query = ltrim($raw_query, '?');
+
+            // جلوگیری از بازنویسی خاموش پارامترهای تکراری توسط parse_str.
+            $seen_keys = [];
+            foreach (explode('&', $raw_query) as $part) {
+                if ($part === '') {
+                    continue;
+                }
+
+                $separator = strpos($part, '=');
+                $raw_key = ($separator === false)
+                    ? $part
+                    : substr($part, 0, $separator);
+
+                $key = urldecode($raw_key);
+
+                if (isset($seen_keys[$key])) {
+                    $this->respond(400, [
+                        'error' => 'Duplicate report parameter'
+                    ]);
+                    return;
+                }
+
+                $seen_keys[$key] = true;
+            }
+
+            parse_str($raw_query, $query_params);
+
+            $allowed_params = [
+                'vehicle_id',
+                'from',
+                'to',
+                'equipment',
+                'status'
+            ];
+
+            if (array_diff(array_keys($query_params), $allowed_params)) {
+                $this->respond(400, ['error' => 'Unknown report parameter']);
+                return;
+            }
+
+            foreach ($query_params as $key => $value) {
+                if (!is_string($value) || strlen($value) > 128) {
+                    $this->respond(400, ['error' => 'Invalid report parameter']);
+                    return;
+                }
+            }
+
+            if (isset($query_params['vehicle_id'])
+                    && $query_params['vehicle_id'] !== ''
+                    && !ctype_digit($query_params['vehicle_id'])) {
+                $this->respond(400, ['error' => 'Invalid vehicle ID']);
+                return;
+            }
+
+            $url = 'http://127.0.0.1:8765/api/report';
+            $encoded_query = http_build_query(
+                $query_params,
+                '',
+                '&',
+                PHP_QUERY_RFC3986
+            );
+
+            if ($encoded_query !== '') {
+                $url .= '?'.$encoded_query;
+            }
+
+            $options = [
+                'method' => 'GET',
+                'timeout' => 180,
+                'ignore_errors' => true,
+                'header' => "Accept: application/json\r\n"
+            ];
+
+            $context = stream_context_create(['http' => $options]);
+            $body = @file_get_contents($url, false, $context);
+            $status = 502;
+
+            if (isset($http_response_header) && is_array($http_response_header)) {
+                foreach ($http_response_header as $header_line) {
+                    if (preg_match('/^HTTP\\/\\S+\\s+(\\d{3})/', $header_line, $matches)) {
+                        $status = (int) $matches[1];
+                        break;
+                    }
+                }
+            }
+
+            if ($body === false) {
+                $this->respond(502, ['error' => 'Fleet backend unavailable']);
+                return;
+            }
+
+            http_response_code($status);
+            header('Content-Type: application/json; charset=utf-8');
+            header('Cache-Control: no-store');
+            header('X-Content-Type-Options: nosniff');
+
+            echo $body;
+
+            $this->setResponse(new CControllerResponseData([]));
+            return;
+        }
+
+        if ($path !== '/api/reboot-alert/ack') {
+            $this->respond(404, ['error' => 'Unknown API endpoint']);
+            return;
+        }
+
+        if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+            $this->respond(405, ['error' => 'Method not allowed']);
+            return;
+        }
+
+        $request_body = file_get_contents('php://input');
+
+        if ($request_body === false || strlen($request_body) < 1
+                || strlen($request_body) > 4096) {
+            $this->respond(400, ['error' => 'Invalid request body']);
+            return;
+        }
+
+        $user_data = CWebUser::$data;
+        $user_id = (string) ($user_data['userid'] ?? '');
+        $username = (string) ($user_data['username'] ?? '');
+        $full_name = trim(
+            (string) ($user_data['name'] ?? '').' '.
+            (string) ($user_data['surname'] ?? '')
+        );
+
+        if ($user_id === '' || !ctype_digit($user_id) || $username === ''
+                || preg_match('/[\r\n]/', $username)) {
+            $this->respond(401, [
+                'error' => 'Authenticated Zabbix user required'
+            ]);
+            return;
+        }
+
+        $url = 'http://127.0.0.1:8765'.$path;
+
+        $options = [
+            'method' => 'POST',
+            'timeout' => 20,
+            'ignore_errors' => true,
+            'header' =>
+                "Accept: application/json\r\n".
+                "Content-Type: application/json\r\n".
+                "X-Zabbix-User-ID: ".$user_id."\r\n".
+                "X-Zabbix-Username: ".$username."\r\n".
+                "X-Zabbix-User-Name: ".rawurlencode($full_name)."\r\n",
+            'content' => $request_body
+        ];
+
+        $context = stream_context_create(['http' => $options]);
+        $body = @file_get_contents($url, false, $context);
+        $status = 502;
+
+        if (isset($http_response_header) && is_array($http_response_header)) {
+            foreach ($http_response_header as $header_line) {
+                if (preg_match('/^HTTP\/\S+\s+(\d{3})/', $header_line, $matches)) {
+                    $status = (int) $matches[1];
+                    break;
+                }
+            }
+        }
+
+        if ($body === false) {
+            $this->respond(502, ['error' => 'Fleet backend unavailable']);
+            return;
+        }
+
+        http_response_code($status);
+        header('Content-Type: application/json; charset=utf-8');
+        header('Cache-Control: no-store');
+        header('X-Content-Type-Options: nosniff');
+
+        echo $body;
+
+        $this->setResponse(new CControllerResponseData([]));
+    }
+}

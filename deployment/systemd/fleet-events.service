@@ -1,0 +1,42 @@
+# -*- coding: utf-8 -*-
+# مسئولیت: اجرای مستقل پردازشگر هشدارهای Reboot و Overnight ناوگان.
+# کاربر اجرا: monitoring
+# دسترسی تکمیلی: گروه zabbix برای دسترسی موردنیاز به Zabbix API
+# حالت اجرا: خواندن اطلاعات Zabbix و ذخیره وضعیت محلی؛ بدون ارسال اعلان
+# توقف: دریافت SIGTERM و خروج کنترل‌شده از Worker.
+
+[Unit]
+Description=Fleet Monitoring Reboot and Overnight Events Worker
+Documentation=file:/opt/zabbix-monitoring-2/deployment/systemd/README.md
+After=network.target
+
+[Service]
+Type=simple
+
+User=monitoring
+Group=monitoring
+SupplementaryGroups=zabbix
+
+WorkingDirectory=/opt/zabbix-monitoring-2
+Environment=PYTHONUNBUFFERED=1
+
+ExecStart=/usr/bin/python3 -m interfaces.cli.events --interval 30
+
+Restart=on-failure
+RestartSec=10
+
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/zabbix-monitoring-2/run
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=fleet-events
+
+[Install]
+WantedBy=multi-user.target

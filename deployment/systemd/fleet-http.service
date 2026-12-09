@@ -1,0 +1,41 @@
+# مسئولیت: ارائه HTTP API داخلی برای Frontend ماژول Zabbix.
+# کاربر اجرا: monitoring
+# Listener: 127.0.0.1:8765
+# دسترسی تکمیلی: گروه zabbix برای خواندن API Token
+# حالت اجرا: API؛ بدون اجرای ACK یا ارسال اعلان هنگام شروع.
+
+[Unit]
+Description=Fleet Monitoring HTTP API
+Documentation=file:/opt/zabbix-monitoring-2/deployment/systemd/README.md
+After=network.target apache2.service zabbix-server.service
+
+[Service]
+Type=simple
+
+User=monitoring
+Group=monitoring
+SupplementaryGroups=zabbix
+
+WorkingDirectory=/opt/zabbix-monitoring-2
+Environment=PYTHONUNBUFFERED=1
+
+ExecStart=/usr/bin/python3 -m interfaces.http.app
+
+Restart=on-failure
+RestartSec=10
+
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/zabbix-monitoring-2/run
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=fleet-http
+
+[Install]
+WantedBy=multi-user.target

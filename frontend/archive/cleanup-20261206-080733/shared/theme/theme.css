@@ -1,0 +1,63 @@
+/*
+ * Portable UI Kit theme
+ * Apply .ui-kit-theme to a parent element.
+ * All tokens are scoped; no global styles are introduced.
+ */
+
+.ui-kit-theme {
+  color-scheme: dark;
+
+  /* Base surfaces and text */
+  --ui-text: #e8eef7;
+  --ui-muted: #8da0b9;
+  --ui-surface: #142238;
+  --ui-border: #3a526e;
+  --ui-border-soft: #22334b;
+  --ui-accent: #58a6ff;
+
+  /* Icon */
+  --ui-icon-color: #83baf0;
+
+  /* Metric */
+  --ui-metric-background: linear-gradient(145deg, #15243a, #0f1b2c);
+  --ui-metric-info: #58a6ff;
+  --ui-metric-success: #29c58a;
+  --ui-metric-danger: #f06b76;
+  --ui-metric-warning: #eab75b;
+  --ui-metric-neutral: #9aabc0;
+  --ui-metric-label: #b0bfd2;
+  --ui-metric-hint: #71859e;
+
+  /* Status badge: success */
+  --ui-badge-success-border: rgba(43, 197, 139, .2);
+  --ui-badge-success-background: rgba(43, 197, 139, .10);
+  --ui-badge-success-text: #55d5a5;
+
+  /* Status badge: danger */
+  --ui-badge-danger-border: rgba(240, 113, 123, .2);
+  --ui-badge-danger-background: rgba(240, 113, 123, .10);
+  --ui-badge-danger-text: #f28b93;
+
+  /* Status badge: neutral */
+  --ui-badge-neutral-border: rgba(157, 174, 195, .2);
+  --ui-badge-neutral-background: rgba(157, 174, 195, .10);
+  --ui-badge-neutral-text: #aab9ca;
+
+  /* Status badge: warning */
+  --ui-badge-warning-border: rgba(232, 184, 95, .2);
+  --ui-badge-warning-background: rgba(232, 184, 95, .10);
+  --ui-badge-warning-text: #eac16f;
+
+  /* DataGrid buttons */
+  --ui-filter-button-text: #9bcaff;
+  --ui-filter-button-bg: #1b3551;
+  --ui-filter-button-border: #34516f;
+  --ui-filter-button-hover-bg: #244668;
+
+  /* ColumnFilter trigger */
+  --ui-filter-trigger-text: #9eb2c9;
+  --ui-filter-trigger-bg: #17283d;
+  --ui-filter-trigger-border: #344b66;
+  --ui-filter-active-text: #75baff;
+  --ui-filter-active-bg: #1b3856;
+}

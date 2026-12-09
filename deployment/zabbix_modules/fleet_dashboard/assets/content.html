@@ -1,0 +1,349 @@
+<div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">F</div>
+        <div>
+          <strong>FLEET MONITOR</strong>
+          <span>سامانه مدیریت ناوگان</span>
+        </div>
+      </div>
+
+      <div class="side-label">منوی اصلی</div>
+      <nav>
+        <a class="nav-item active" href="#">
+          <span class="nav-icon">▦</span>
+          <span>نمای کلی ناوگان</span>
+        </a>
+        <a class="nav-item" href="#vehicles">
+          <span class="nav-icon">▣</span>
+          <span>خودروها</span>
+        </a>
+        <a class="nav-item" href="#details">
+          <span class="nav-icon">⌘</span>
+          <span>وضعیت تجهیزات</span>
+        </a>
+        <a class="nav-item" href="#historicalReport">
+          <span class="nav-icon">◷</span>
+          <span>گزارش‌گیری</span>
+        </a>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <div class="connection-indicator">
+          <span class="pulse-dot"></span>
+          <div>
+            <strong>ارتباط با سرور</strong>
+            <small id="connectionText">در حال بررسی...</small>
+          </div>
+        </div>
+        <div class="sidebar-version">Fleet Monitoring · v1.0</div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div>
+          <div class="breadcrumb">مدیریت ناوگان <span>/</span> نمای کلی</div>
+          <h1>وضعیت ناوگان</h1>
+          <p class="page-subtitle">نمای لحظه‌ای سلامت خودروها و تجهیزات متصل</p>
+        </div>
+        <div class="top-actions">
+          <div class="update-box">
+            <span class="update-icon">◷</span>
+            <div>
+              <small>آخرین دریافت اطلاعات</small>
+              <strong id="lastUpdated">--:--:--</strong>
+            </div>
+          </div>
+          <button class="refresh-button" id="refreshButton" type="button">
+            <span>↻</span> بروزرسانی
+          </button>
+        </div>
+      </header>
+
+      <section class="kpi-grid" aria-label="خلاصه وضعیت ناوگان">
+        <article class="kpi-card">
+          <div class="kpi-top">
+            <span>کل خودروها</span>
+            <span class="kpi-icon blue">▣</span>
+          </div>
+          <div class="kpi-value" id="totalCount">--</div>
+          <div class="kpi-foot">خودروهای ثبت‌شده در سامانه</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-top">
+            <span>سالم</span>
+            <span class="kpi-icon green">✓</span>
+          </div>
+          <div class="kpi-value green-text" id="healthyCount">--</div>
+          <div class="kpi-foot">وضعیت سلامت تأییدشده</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-top">
+            <span>دارای مشکل</span>
+            <span class="kpi-icon red">!</span>
+          </div>
+          <div class="kpi-value red-text" id="problemCount">--</div>
+          <div class="kpi-foot">خودروهای دارای اختلال</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-top">
+            <span>بدون داده</span>
+            <span class="kpi-icon amber">?</span>
+          </div>
+          <div class="kpi-value amber-text" id="unknownCount">--</div>
+          <div class="kpi-foot">داده قدیمی یا ناکافی</div>
+        </article>
+      </section>
+
+      <section class="overview-grid">
+        <article class="panel fleet-overview">
+          <div class="panel-heading">
+            <div>
+              <h2>سلامت کلی ناوگان</h2>
+              <p>توزیع خودروها بر اساس آخرین وضعیت معتبر</p>
+            </div>
+            <span class="live-tag"><span></span> وضعیت جاری</span>
+          </div>
+          <div class="donut-layout">
+            <div class="donut" id="fleetDonut">
+              <div class="donut-center">
+                <strong id="donutTotal">--</strong>
+                <span>خودرو</span>
+              </div>
+            </div>
+            <div class="legend">
+              <div><i class="legend-dot healthy-dot"></i><span>سالم</span><strong id="legendHealthy">--</strong></div>
+              <div><i class="legend-dot problem-dot"></i><span>دارای مشکل</span><strong id="legendProblem">--</strong></div>
+              <div><i class="legend-dot unknown-dot"></i><span>بدون داده</span><strong id="legendUnknown">--</strong></div>
+            </div>
+          </div>
+        </article>
+
+        <article class="panel attention-panel">
+          <div class="panel-heading">
+            <div>
+              <h2>نیازمند بررسی</h2>
+              <p>خودروهای دارای مشکل یا داده نامعتبر</p>
+            </div>
+            <span class="attention-count" id="attentionCount">0</span>
+          </div>
+          <div id="attentionList" class="attention-list">
+            <div class="empty-state">در انتظار دریافت اطلاعات...</div>
+          </div>
+        </article>
+      </section>
+
+      <section class="panel vehicles-panel" id="vehicles">
+  <div class="panel-heading vehicles-heading">
+    <div>
+      <h2>فهرست خودروها</h2>
+      <p>برای مشاهده جزئیات، یک خودرو را انتخاب کن</p>
+    </div>
+  </div>
+
+  <div class="vehicle-filter-toolbar">
+    <label class="filter-field">
+      <span>شناسه خودرو</span>
+      <input id="filterVehicleId" type="text" placeholder="جستجوی شناسه">
+    </label>
+    <label class="filter-field">
+      <span>سلامت کلی</span>
+      <select id="filterHealth">
+        <option value="">همه وضعیت‌ها</option>
+        <option value="healthy">سالم</option>
+        <option value="problem">دارای مشکل</option>
+        <option value="unknown">نامشخص</option>
+      </select>
+    </label>
+    <label class="filter-field">
+      <span>روتر</span>
+      <select id="filterRouter">
+        <option value="">همه</option>
+        <option value="healthy">سالم</option>
+        <option value="problem">دارای مشکل</option>
+        <option value="unknown">نامشخص</option>
+      </select>
+    </label>
+    <label class="filter-field">
+      <span>Wi-Fi</span>
+      <select id="filterWifi">
+        <option value="">همه</option>
+        <option value="healthy">سالم</option>
+        <option value="problem">دارای مشکل</option>
+        <option value="unknown">نامشخص</option>
+      </select>
+    </label>
+    <label class="filter-field">
+      <span>NVR</span>
+      <select id="filterNvr">
+        <option value="">همه</option>
+        <option value="healthy">سالم</option>
+        <option value="problem">دارای مشکل</option>
+        <option value="unknown">نامشخص</option>
+      </select>
+    </label>
+    <button type="button" class="clear-filters" id="clearVehicleFilters">پاک کردن فیلترها</button>
+  </div>
+
+  <div class="filter-result-bar">
+    <span id="vehicleFilterCount">در انتظار دریافت اطلاعات...</span>
+  </div>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>شناسه خودرو</th>
+          <th>وضعیت سلامت</th>
+          <th>تعداد مشکلات</th>
+          <th>آخرین بروزرسانی سلامت</th>
+          <th>وضعیت</th>
+        </tr>
+      </thead>
+      <tbody id="vehicleTable">
+        <tr><td colspan="5" class="empty-state">در انتظار دریافت اطلاعات...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel" id="historicalReport">
+  <div class="panel-heading">
+    <div>
+      <h2>گزارش تاریخچه تجهیزات</h2>
+      <p>نمایش رکوردهای واقعی ثبت‌شده در زبیکس؛ بدون تولید داده برای زمان‌های فاقد رکورد</p>
+    </div>
+    <button type="button" class="clear-filters" id="runReportButton">بروزرسانی</button>
+  </div>
+
+  <div class="report-filter-grid" id="reportFilters">
+    <label class="filter-field">
+      <span>خودرو</span>
+      <select id="reportVehicleFilter">
+        <option value="">همه خودروها</option>
+      </select>
+    </label>
+
+    <label class="filter-field">
+      <span>از تاریخ و ساعت</span>
+      <input class="report-date-input" type="datetime-local" id="reportFromFilter">
+    </label>
+
+    <label class="filter-field">
+      <span>تا تاریخ و ساعت</span>
+      <input class="report-date-input" type="datetime-local" id="reportToFilter">
+    </label>
+
+    <label class="filter-field">
+      <span>تجهیز</span>
+      <select id="reportEquipmentFilter">
+        <option value="">همه تجهیزات</option>
+        <option value="router">روتر</option>
+        <option value="nvr">NVR</option>
+        <option value="camera">همه دوربین‌ها</option>
+        <option value="camera:1">دوربین 1</option>
+        <option value="camera:2">دوربین 2</option>
+        <option value="camera:3">دوربین 3</option>
+        <option value="wifi">Wi-Fi</option>
+      </select>
+    </label>
+
+    <label class="filter-field">
+      <span>وضعیت</span>
+      <select id="reportStatusFilter">
+        <option value="">همه وضعیت‌ها</option>
+        <option value="healthy">سالم</option>
+        <option value="problem">خراب</option>
+      </select>
+    </label>
+
+    <div class="report-filter-buttons">
+      <button type="button" class="clear-filters" id="applyReportFilters">اعمال فیلتر</button>
+      <button type="button" class="clear-filters" id="clearReportFilters">پاک‌کردن فیلترها</button>
+    </div>
+  </div>
+
+  <div class="report-actions">
+    <span class="report-muted" id="reportServerTime">در انتظار دریافت اطلاعات...</span>
+    <span class="report-muted" id="reportRowsCount">۰ رکورد</span>
+  </div>
+
+  <div class="table-wrap report-table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>خودرو</th>
+          <th>تاریخ</th>
+          <th>ساعت</th>
+          <th>تجهیز</th>
+          <th>وضعیت جاری</th>
+          <th>شرح وضعیت</th>
+          <th>آخرین دریافت داده</th>
+        </tr>
+      </thead>
+      <tbody id="reportTable">
+        <tr><td colspan="7" class="empty-state">در انتظار دریافت اطلاعات...</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+      <div id="vehicleDetailsModal"
+           class="vehicle-modal hidden"
+           role="dialog"
+           aria-modal="true"
+           aria-labelledby="vehicleDetailsTitle">
+
+        <section class="panel details-panel vehicle-modal-dialog" id="details">
+          <div class="panel-heading vehicle-modal-header">
+            <div>
+              <h2 id="vehicleDetailsTitle">جزئیات وضعیت خودرو</h2>
+              <p id="selectedVehicleSubtitle">در حال دریافت اطلاعات خودرو...</p>
+            </div>
+
+            <div class="vehicle-modal-actions">
+              <span class="selected-vehicle" id="selectedVehicleLabel">خودرویی انتخاب نشده</span>
+              <button type="button" class="modal-close"
+                      id="closeVehicleDetails" aria-label="بستن پنجره">×</button>
+            </div>
+          </div>
+
+          <div class="vehicle-modal-body">
+            <div id="healthNotice" class="health-notice hidden"></div>
+
+            <div class="equipment-grid" id="equipmentGrid">
+              <div class="empty-state equipment-empty">در حال دریافت اطلاعات...</div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div id="failureHistoryModal"
+           class="vehicle-modal hidden"
+           role="dialog"
+           aria-modal="true"
+           aria-labelledby="failureHistoryTitle">
+
+        <section class="panel details-panel vehicle-modal-dialog failure-history-dialog">
+          <div class="panel-heading vehicle-modal-header">
+            <h2 id="failureHistoryTitle">سوابق خرابی</h2>
+            <button type="button" class="modal-close"
+                    id="closeFailureHistory" aria-label="بستن پنجره">×</button>
+          </div>
+
+          <div class="vehicle-modal-body failure-history-modal-body">
+            <div id="failureHistoryList"></div>
+          </div>
+        </section>
+      </div>
+
+      <footer class="page-footer">
+        <span>Fleet Monitoring Platform</span>
+        <span>داده‌ها از سامانه مانیتورینگ Zabbix دریافت می‌شوند</span>
+      </footer>
+    </main>
+  </div>
+
+  <div id="toast" class="toast" role="status"></div>
+  <script src="/dashboard/app.js"></script>

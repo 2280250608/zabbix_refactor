@@ -1,0 +1,65 @@
+import { useState } from 'react';
+import './DataGrid.css';
+
+export function ColumnFilter({
+  label,
+  options,
+  selected,
+  onChange,
+}: {
+  label: string;
+  options: string[];
+  selected: string[];
+  onChange: (values: string[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <span className="excel-filter">
+      <button
+        type="button"
+        className={`excel-filter__trigger ${selected.length ? 'is-filtered' : ''}`}
+        aria-label={`فیلتر ${label}`}
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span>▼</span>
+        {selected.length > 0 && <small>{selected.length}</small>}
+      </button>
+      {open && (
+        <span className="excel-filter__menu" onClick={(event) => event.stopPropagation()}>
+          <span className="excel-filter__actions">
+            <button type="button" onClick={() => onChange([])}>انتخاب همه</button>
+            <button type="button" onClick={() => onChange([])}>پاک کردن فیلتر</button>
+          </span>
+          <span className="excel-filter__options">
+            {options.map((option) => (
+              <label key={option}>
+                <input
+                  type="checkbox"
+                  checked={selected.includes(option)}
+                  onChange={(event) => {
+                    onChange(
+                      event.target.checked
+                        ? [...selected, option]
+                        : selected.filter((item) => item !== option)
+                    );
+                  }}
+                />
+                <span>{option}</span>
+              </label>
+            ))}
+            {!options.length && <small>مقداری وجود ندارد</small>}
+          </span>
+          <button
+            type="button"
+            className="excel-filter__close"
+            onClick={() => setOpen(false)}
+          >
+            بستن
+          </button>
+        </span>
+      )}
+    </span>
+  );
+}

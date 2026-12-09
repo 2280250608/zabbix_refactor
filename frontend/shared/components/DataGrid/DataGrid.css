@@ -1,0 +1,135 @@
+.data-grid {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.data-grid__header {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+.data-grid__clear-filters {
+  padding: 6px 11px;
+  color: var(--ui-filter-button-text, #9bcaff);
+  background: var(--ui-filter-button-bg, #1b3551);
+  border: 1px solid var(--ui-filter-button-border, #34516f);
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+  transition: background .15s ease, border-color .15s ease;
+}
+
+.data-grid__clear-filters:hover:not(:disabled) {
+  background: var(--ui-filter-button-hover-bg, #244668);
+  border-color: var(--ui-accent, #58a6ff);
+}
+
+.data-grid__clear-filters:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+.data-grid__content {
+  width: 100%;
+  min-width: 0;
+  height: min(65vh, 520px);
+  max-height: none;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  border: 1px solid var(--ui-border-soft, var(--ui-border, #22334b));
+  border-radius: 11px;
+}
+
+/* Optional backend-driven pagination mode. */
+.data-grid--pagination {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.data-grid--pagination .data-grid__content {
+  flex: 0 1 auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior: contain;
+}
+
+.data-grid__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  width: 100%;
+  min-width: 0;
+  padding: 9px 3px 2px;
+  color: var(--ui-muted, #91a6bf);
+  font-size: 11px;
+}
+
+.data-grid__range {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  direction: inherit;
+  white-space: nowrap;
+}
+
+.data-grid__range strong,
+.data-grid__page-indicator strong {
+  color: var(--ui-text, #d3deeb);
+  font-variant-numeric: tabular-nums;
+}
+
+.data-grid__navigation {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+}
+
+.data-grid__page-indicator {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.data-grid__page-button {
+  min-height: 30px;
+  padding: 5px 10px;
+  border: 1px solid var(--ui-filter-button-border, #34516f);
+  border-radius: 6px;
+  background: var(--ui-filter-button-bg, #1b3551);
+  color: var(--ui-filter-button-text, #9bcaff);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.data-grid__page-button:hover:not(:disabled) {
+  background: var(--ui-filter-button-hover-bg, #244668);
+  border-color: var(--ui-accent, #58a6ff);
+}
+
+.data-grid__page-button:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
+
+@media (max-width: 600px) {
+  .data-grid__footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .data-grid__navigation {
+    justify-content: space-between;
+  }
+}

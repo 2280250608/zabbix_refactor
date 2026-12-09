@@ -1,0 +1,32 @@
+import './DataGrid.css';
+import type { ReactNode } from 'react';
+
+interface DataGridProps {
+  children: ReactNode;
+  hasActiveFilters: boolean;
+  onClearFilters: () => void;
+}
+
+export function DataGrid({
+  children,
+  hasActiveFilters,
+  onClearFilters,
+}: DataGridProps) {
+  return (
+    <section className="data-grid">
+      <div className="data-grid__header">
+        <button
+          type="button"
+          className="data-grid__clear-filters"
+          onClick={onClearFilters}
+          disabled={!hasActiveFilters}
+        >
+          پاک کردن همه فیلترها
+        </button>
+      </div>
+      <div className="data-grid__content">
+        {children}
+      </div>
+    </section>
+  );
+}

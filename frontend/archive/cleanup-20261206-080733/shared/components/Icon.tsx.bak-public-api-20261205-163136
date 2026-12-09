@@ -1,0 +1,17 @@
+import './Icon.css';
+
+const ICONS: Record<string, string> = {
+  dashboard: '▦',
+  vehicles: '▣',
+  alerts: '◉',
+  history: '◷',
+  startup: '↻',
+  fleet: 'F',
+  menu: '☰',
+  refresh: '↻',
+  search: '⌕',
+};
+
+export function Icon({ name }: { name: string }) {
+  return <span className="ui-icon" aria-hidden="true">{ICONS[name] || '·'}</span>;
+}

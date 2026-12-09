@@ -1,0 +1,9 @@
+.ui-icon {
+  display: inline-grid;
+  flex: 0 0 21px;
+  width: 21px;
+  place-items: center;
+  color: #83baf0;
+  font-size: 19px;
+  line-height: 1;
+}
