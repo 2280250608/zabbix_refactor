@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 
 from infrastructure.zabbix.repositories.trigger_repository import TriggerRepository
+from infrastructure.zabbix.icmp_policy import IcmpPolicy
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -40,7 +41,7 @@ def load_trigger_definitions(config_path=None):
     return definitions
 
 
-def build_triggers(vehicle):
+def build_triggers(vehicle, icmp_packets=10):
     cameras = vehicle.get("cameras", [])
     if len(cameras) != 3:
         raise ValueError("Exactly three camera IP addresses are required.")
@@ -51,6 +52,7 @@ def build_triggers(vehicle):
         "{camera1_ip}": str(cameras[0]),
         "{camera2_ip}": str(cameras[1]),
         "{camera3_ip}": str(cameras[2]),
+        "{icmp_packets}": str(icmp_packets),
     }
 
     definitions = vehicle.get("_trigger_definitions")
@@ -106,10 +108,19 @@ def build_triggers(vehicle):
 
 
 class TriggerService:
-    def __init__(self, repository=None, config_path=None, definitions=None):
-        self.repository = repository or TriggerRepository()
+    def __init__(
+        self, repository=None, config_path=None, definitions=None, config=None
+    ):
+        self.repository = repository or TriggerRepository(config=config)
         self.config_path = config_path
         self.definitions = definitions
+        self.config = config or {}
+
+    def _icmp_packets(self):
+        monitoring = self.config.get("monitoring", {})
+        if not monitoring:
+            return 10
+        return IcmpPolicy(monitoring).packets
 
     def _definitions(self):
         if self.definitions is not None:
@@ -120,44 +131,70 @@ class TriggerService:
         """تعریف Triggerها و Placeholderها را بدون تغییر Zabbix بررسی می‌کند."""
         vehicle_data = dict(vehicle)
         vehicle_data["_trigger_definitions"] = self._definitions()
-        return build_triggers(vehicle_data)
+        return build_triggers(
+            vehicle_data,
+            icmp_packets=self._icmp_packets(),
+        )
 
     def configure(self, host_id, vehicle, tracker=None):
         expected = self.validate(vehicle)
         existing = self.repository.get_by_host(host_id)
 
+        by_name = {}
         expected_names = {item["description"] for item in expected}
-        conflicts = [
-            trigger for trigger in existing
-            if trigger.get("description") in expected_names
-        ]
 
-        if conflicts:
-            names = sorted({
-                str(trigger.get("description"))
-                for trigger in conflicts
-            })
-            raise RuntimeError(
-                "Trigger provisioning conflict; descriptions already exist: %s"
-                % ", ".join(names)
-            )
+        for trigger in existing:
+            name = trigger.get("description")
+            if name not in expected_names:
+                continue
+            if name in by_name:
+                raise RuntimeError(
+                    "Duplicate Trigger description on Host %s: %s"
+                    % (host_id, name)
+                )
+            by_name[name] = trigger
 
         created = 0
+        updated = 0
+        unchanged = 0
+
         for item in expected:
-            self.repository.create(
-                item["description"],
-                item["expression"],
-                item["priority"],
-                item["status"],
-                tracker=tracker,
-                host_id=host_id,
-            )
-            created += 1
+            current = by_name.get(item["description"])
+            if current is None:
+                self.repository.create(
+                    item["description"],
+                    item["expression"],
+                    item["priority"],
+                    item["status"],
+                    tracker=tracker,
+                    host_id=host_id,
+                )
+                created += 1
+                continue
+
+            fields = {}
+            if normalize_expression(current.get("expression", "")) != normalize_expression(
+                item["expression"]
+            ):
+                fields["expression"] = item["expression"]
+
+            if str(current.get("priority")) != str(item["priority"]):
+                fields["priority"] = item["priority"]
+
+            if str(current.get("status")) != str(item["status"]):
+                fields["status"] = item["status"]
+
+            if fields:
+                self.repository.update(current["triggerid"], fields)
+                updated += 1
+            else:
+                unchanged += 1
 
         return {
             "created": created,
-            "unchanged": 0,
-            "updated": 0,
+            "unchanged": unchanged,
+            "updated": updated,
             "mismatched": 0,
             "total": len(expected),
         }
+

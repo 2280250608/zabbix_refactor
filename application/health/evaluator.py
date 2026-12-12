@@ -26,10 +26,14 @@ class HealthEvaluator:
         self.clock = clock
 
     @staticmethod
-    def _mark_downstream_unknown(equipment):
-        """در قطع روتر، هیچ تجهیز پایین‌دستی قابل ارزیابی نیست."""
+    def _mark_downstream_unknown(equipment, router_status="disconnected"):
+        """در قطع یا ناپایداری روتر، نتیجه تجهیزات پایین‌دستی قابل اتکا نیست."""
 
-        reason = "Router is disconnected; downstream equipment cannot be evaluated."
+        reason = (
+            "Router is unstable; downstream equipment cannot be evaluated reliably."
+            if router_status == "unstable"
+            else "Router is disconnected; downstream equipment cannot be evaluated."
+        )
 
         for name, item in equipment.items():
             if name == "router" or not isinstance(item, dict):
@@ -83,22 +87,26 @@ class HealthEvaluator:
         equipment = {}
         router_config = rules.get("router", {})
         disconnected = False
+        unstable = False
 
         if router_config.get("enabled", False):
             router_result = self.router.evaluate(
                 items, triggers, router_config, timeout, severity
             )
             disconnected = router_result["status"] == "disconnected"
+            unstable = router_result["status"] == "unstable"
             equipment["router"] = router_result
             notifications.extend(router_result["notifications"])
 
             if (
                 router_config.get("required", False)
                 and not disconnected
+                and not unstable
                 and router_result["status"] == "unknown"
             ):
                 add_unknown(
-                    unknowns, "ROUTER SNMP monitoring data is unavailable."
+                    unknowns,
+                    "ROUTER ICMP ping monitoring data is unavailable."
                 )
 
             wifi_config = router_config.get("wifi", {})
@@ -111,6 +119,7 @@ class HealthEvaluator:
                     router_config.get("required", False)
                     and wifi_config.get("interface_status_affects_health", True)
                     and not disconnected
+                    and not unstable
                 ):
                     problems.extend(wifi_problems)
                     if wifi_result["status"] == "unknown":
@@ -125,7 +134,11 @@ class HealthEvaluator:
                 items, triggers, nvr_config, timeout, severity
             )
             equipment["nvr"] = result
-            if nvr_config.get("required", False) and not disconnected:
+            if (
+                nvr_config.get("required", False)
+                and not disconnected
+                and not unstable
+            ):
                 problems.extend(nvr_problems)
                 if result["status"] == "unknown":
                     add_unknown(unknowns, "NVR monitoring data is unavailable.")
@@ -136,7 +149,11 @@ class HealthEvaluator:
                 items, camera_config, timeout, severity
             )
             equipment["cameras"] = result
-            if camera_config.get("required", False) and not disconnected:
+            if (
+                camera_config.get("required", False)
+                and not disconnected
+                and not unstable
+            ):
                 problems.extend(camera_problems)
                 if result["status"] == "unknown":
                     add_unknown(
@@ -153,18 +170,22 @@ class HealthEvaluator:
                 "problems": [],
                 "unknowns": ["Health monitoring rules are not implemented."],
             }
-            if item_config.get("required", False):
+            if item_config.get("required", False) and not unstable and not disconnected:
                 add_unknown(
                     unknowns, name.upper()
                     + " health monitoring is not configured."
                 )
 
-        if disconnected:
-            self._mark_downstream_unknown(equipment)
+        if disconnected or unstable:
+            self._mark_downstream_unknown(
+                equipment,
+                "disconnected" if disconnected else "unstable"
+            )
 
         status = resolve_status(
             disconnected, problems, unknowns,
-            health.get("unknown_if_no_data", True)
+            health.get("unknown_if_no_data", True),
+            router_unstable=unstable
         )
 
         calculated_at = (
@@ -180,6 +201,7 @@ class HealthEvaluator:
             "problems": problems,
             "unknowns": unknowns,
             "disconnected_count": 1 if disconnected else 0,
+            "unstable_count": 1 if unstable else 0,
             "notifications": notifications,
             "equipment": equipment,
         }

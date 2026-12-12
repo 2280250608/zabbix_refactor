@@ -141,3 +141,32 @@
   .metric-card__icon { width: 26px; height: 26px; }
   .metric-card__value { font-size: 23px; }
 }
+
+
+/* Shared 3D pointer tilt for all metric cards */
+@media (hover: hover) and (pointer: fine) {
+  .metric-card {
+    transform: perspective(900px) rotateX(0deg) rotateY(0deg);
+    transform-style: preserve-3d;
+    transition:
+      transform 180ms ease-out,
+      box-shadow 220ms ease,
+      border-color 220ms ease;
+    will-change: transform;
+  }
+
+  .metric-card:hover {
+    transform: perspective(900px) rotateX(4deg) rotateY(-20deg);
+    box-shadow:
+      0 20px 42px rgba(0, 0, 0, .32),
+      0 5px 16px color-mix(in srgb, var(--metric-color) 22%, transparent);
+    border-color: color-mix(in srgb, var(--metric-color) 35%, var(--ui-border, #22334b));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .metric-card {
+    transition: none !important;
+    will-change: auto;
+  }
+}

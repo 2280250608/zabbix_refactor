@@ -8,6 +8,7 @@
 
 from infrastructure.zabbix.repositories.host_repository import HostRepository
 from infrastructure.zabbix.repositories.item_repository import ItemRepository
+from infrastructure.zabbix.icmp_policy import IcmpPolicy
 
 
 class EquipmentService:
@@ -23,7 +24,7 @@ class EquipmentService:
 
     def _monitoring_config(self):
         monitoring = self.config.get("monitoring", {})
-        required = ("history", "icmp_interval", "service_interval")
+        required = ("history", "icmp_interval", "service_interval", "icmp_packets")
         missing = [key for key in required if key not in monitoring]
         if missing:
             raise ValueError(
@@ -65,6 +66,8 @@ class EquipmentService:
         for key in ("history", "icmp_interval", "service_interval"):
             self._require_nonempty_string(monitoring, key, "monitoring")
 
+        IcmpPolicy(monitoring)
+
         for key in ("snapshot_interval", "history"):
             self._require_nonempty_string(camera, key, "camera")
 
@@ -72,6 +75,7 @@ class EquipmentService:
 
     def configure_nvr(self, host_id, nvr_ip, tracker=None):
         monitoring = self._monitoring_config()
+        icmp = IcmpPolicy(monitoring)
         interface_id = self.host_repository.get_or_create_agent_interface(
             host_id, nvr_ip, tracker=tracker
         )
@@ -79,7 +83,7 @@ class EquipmentService:
         definitions = (
             (
                 "NVR: ICMP ping",
-                "icmpping[%s]" % nvr_ip,
+                icmp.key(nvr_ip),
                 monitoring["icmp_interval"],
             ),
             (
@@ -96,31 +100,42 @@ class EquipmentService:
 
         result = {}
         for name, key, interval in definitions:
-            result[name] = self.item_repository.ensure_item(
-                host_id=host_id,
-                interface_id=interface_id,
-                name=name,
-                key=key,
-                item_type=3,
-                interval=interval,
-                history=monitoring["history"],
-                value_type=3,
-                status=0,
-                tracker=tracker,
+            ensure = (
+                self.item_repository.ensure_icmp_item
+                if name == "NVR: ICMP ping"
+                else self.item_repository.ensure_item
             )
+            item_args = {
+                "host_id": host_id,
+                "interface_id": interface_id,
+                "name": name,
+                "key": key,
+                "item_type": 3,
+                "interval": interval,
+                "history": monitoring["history"],
+                "value_type": 3,
+                "status": 0,
+                "tracker": tracker,
+            }
+            if name == "NVR: ICMP ping":
+                item_args["legacy_key"] = "icmpping[%s]" % nvr_ip
+            result[name] = ensure(**item_args)
+
 
         return result
 
     def configure_camera(self, host_id, camera_id, camera_ip, tracker=None):
         monitoring = self._monitoring_config()
+        icmp = IcmpPolicy(monitoring)
         camera = self._camera_config()
         interface_id = self.host_repository.get_agent_interface(host_id)
 
-        ping_id = self.item_repository.ensure_item(
+        ping_id = self.item_repository.ensure_icmp_item(
             host_id=host_id,
             interface_id=interface_id,
             name="Camera %s: ICMP ping" % camera_id,
-            key="icmpping[%s]" % camera_ip,
+            key=icmp.key(camera_ip),
+            legacy_key="icmpping[%s]" % camera_ip,
             item_type=3,
             interval=monitoring["icmp_interval"],
             history=monitoring["history"],

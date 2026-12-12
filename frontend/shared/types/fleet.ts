@@ -85,6 +85,7 @@ export interface FleetResponse {
     problem: number;
     unknown: number;
     disconnected: number;
+    unstable: number;
     healthy_with_data?: number;
     healthy_without_data?: number;
     problem_with_data?: number;

@@ -46,6 +46,26 @@ def validate_config(config):
         if not isinstance(value, str) or not value.strip():
             raise ConfigurationError("Invalid zabbix.host_group.")
 
+    monitoring = config.get("monitoring")
+    if monitoring is not None:
+        if not isinstance(monitoring, dict):
+            raise ConfigurationError("Invalid 'monitoring' section.")
+
+        packets = monitoring.get("icmp_packets")
+        if (
+            isinstance(packets, bool)
+            or not isinstance(packets, int)
+            or packets != 10
+        ):
+            raise ConfigurationError(
+                "monitoring.icmp_packets must be exactly 10."
+            )
+
+        if monitoring.get("icmp_interval") != "1m":
+            raise ConfigurationError(
+                "monitoring.icmp_interval must remain 1m."
+            )
+
     camera = config.get("camera")
     if camera is not None:
         if not isinstance(camera, dict):

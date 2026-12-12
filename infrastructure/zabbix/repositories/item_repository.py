@@ -130,6 +130,69 @@ class ItemRepository:
 
         return item_id
 
+    def update_item_key(self, item_id, new_key):
+        """تغییر کلید Item موجود بدون حذف یا ساخت مجدد آن."""
+        item_id = str(item_id).strip()
+        if not item_id or not new_key:
+            raise ValueError("Item ID and new key are required.")
+
+        result = self._api("item.update", {
+            "itemid": item_id,
+            "key_": str(new_key),
+        })
+        ids = result.get("itemids") if isinstance(result, dict) else None
+        if not isinstance(ids, list) or item_id not in [str(x) for x in ids]:
+            raise ZabbixResponseError(
+                "Item key update response could not be verified."
+            )
+
+        current = self._api("item.get", {
+            "output": ["itemid", "key_"],
+            "itemids": [item_id],
+        })
+        if (
+            not isinstance(current, list)
+            or len(current) != 1
+            or str(current[0].get("key_")) != str(new_key)
+        ):
+            raise ZabbixResponseError(
+                "Item key update verification failed."
+            )
+        return item_id
+
+    def ensure_icmp_item(
+        self, host_id, interface_id, name, key, legacy_key,
+        item_type, interval, history, value_type=3, status=0,
+        tracker=None,
+    ):
+        """استفاده مجدد از کلید جدید یا مهاجرت درجا از کلید قدیمی."""
+        current = self.get_item(host_id, key)
+        legacy = self.get_item(host_id, legacy_key)
+
+        if current and legacy:
+            raise RuntimeError(
+                "Both legacy and current ICMP Items exist on Host %s; "
+                "manual review required." % host_id
+            )
+
+        if current:
+            return current["itemid"]
+
+        if legacy:
+            return self.update_item_key(legacy["itemid"], key)
+
+        return self._create_item({
+            "hostid": str(host_id),
+            "interfaceid": str(interface_id),
+            "name": name,
+            "type": item_type,
+            "key_": key,
+            "value_type": value_type,
+            "delay": interval,
+            "history": history,
+            "status": status,
+        }, host_id, key, tracker)
+
     def ensure_item(
         self,
         host_id,

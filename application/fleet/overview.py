@@ -1,7 +1,7 @@
 """تجمیع وضعیت خودروها برای نمای کلی ناوگان."""
 
 
-STATUSES = ("healthy", "problem", "unknown", "disconnected")
+STATUSES = ("healthy", "problem", "unknown", "disconnected", "unstable")
 
 
 def build_fleet_overview(vehicles, generated_at):
@@ -45,6 +45,7 @@ def build_fleet_overview(vehicles, generated_at):
         "problem_without_data": problem - problem_with_data,
         "unknown": distribution["unknown"],
         "disconnected": distribution["disconnected"],
+        "unstable": distribution["unstable"],
         "status_distribution": distribution,
     }
 

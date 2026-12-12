@@ -27,12 +27,13 @@ function statusLabel(status) {
     healthy: "سالم",
     problem: "دارای مشکل",
     unknown: "بدون داده",
-    disconnected: "قطع ارتباط"
+    disconnected: "قطع ارتباط",
+    unstable: "ناپایدار"
   })[status] || "بدون داده";
 }
 
 function statusClass(status) {
-  return ["healthy", "problem", "unknown", "disconnected"].includes(status) ? status : "unknown";
+  return ["healthy", "problem", "unknown", "disconnected", "unstable"].includes(status) ? status : "unknown";
 }
 
 function formatAge(seconds) {
@@ -140,12 +141,14 @@ function renderKpis(counts = {}) {
   const problem = Number(counts.problem || 0);
   const unknown = Number(counts.unknown || 0);
   const disconnected = Number(counts.disconnected || 0);
+  const unstable = Number(counts.unstable || 0);
 
-  // رینگ داخلی انحصاری است؛ بدون داده در رینگ خارجی و به‌صورت اشتراکی نمایش داده می‌شود.
+  // وضعیت‌های دارای داده در رینگ داخلی؛ بدون داده در رینگ خارجی.
   const chartHealthy = healthy;
   const chartProblem = problem;
   const chartUnknown = unknown;
   const chartDisconnected = disconnected;
+  const chartUnstable = unstable;
 
   $("totalCount").textContent = total.toLocaleString("fa-IR");
   $("healthyCount").textContent = healthy.toLocaleString("fa-IR");
@@ -160,28 +163,31 @@ function renderKpis(counts = {}) {
     Number(counts.problem_without_data || 0).toLocaleString("fa-IR");
   $("unknownCount").textContent = unknown.toLocaleString("fa-IR");
   $("disconnectedCount").textContent = disconnected.toLocaleString("fa-IR");
+  $("unstableCount").textContent = unstable.toLocaleString("fa-IR");
 
   $("donutTotal").textContent = total.toLocaleString("fa-IR");
   $("legendHealthy").textContent = chartHealthy.toLocaleString("fa-IR");
   $("legendProblem").textContent = chartProblem.toLocaleString("fa-IR");
   $("legendUnknown").textContent = chartUnknown.toLocaleString("fa-IR");
   $("legendDisconnected").textContent = chartDisconnected.toLocaleString("fa-IR");
+  $("legendUnstable").textContent = chartUnstable.toLocaleString("fa-IR");
 
   const safeTotal = total || 1;
   const healthyEnd = chartHealthy / safeTotal * 360;
   const problemEnd = healthyEnd + chartProblem / safeTotal * 360;
   const disconnectedEnd = problemEnd + chartDisconnected / safeTotal * 360;
+  const unstableEnd = disconnectedEnd + chartUnstable / safeTotal * 360;
   const unknownEnd = chartUnknown / safeTotal * 360;
 
   $("donutInnerRing").style.background =
-    `conic-gradient(var(--green) 0deg ${healthyEnd}deg, var(--red) ${healthyEnd}deg ${problemEnd}deg, #60a5fa ${problemEnd}deg ${disconnectedEnd}deg, #26364b ${disconnectedEnd}deg 360deg)`;
+    `conic-gradient(var(--green) 0deg ${healthyEnd}deg, var(--red) ${healthyEnd}deg ${problemEnd}deg, #60a5fa ${problemEnd}deg ${disconnectedEnd}deg, #a78bfa ${disconnectedEnd}deg ${unstableEnd}deg, #26364b ${unstableEnd}deg 360deg)`;
 
   $("donutOuterRing").style.background =
     `conic-gradient(#eab75b 0deg ${unknownEnd}deg, #26364b ${unknownEnd}deg 360deg)`;
 }
 
 function renderAttention(vehicles) {
-  const priority = { problem: 0, disconnected: 1, unknown: 2 };
+  const priority = { problem: 0, disconnected: 1, unstable: 2, unknown: 3 };
 
   const list = vehicles
     .filter(v => statusClass(v.health?.status) !== "healthy")
@@ -224,7 +230,9 @@ function renderAttention(vehicles) {
       ? `داده سلامت: ${formatAge(v.health?.age_seconds)}`
       : status === "disconnected"
         ? "ارتباط روتر قطع است"
-        : `${Number(v.problems_count || 0).toLocaleString("fa-IR")} مشکل ثبت‌شده`;
+        : status === "unstable"
+          ? "ارتباط روتر ناپایدار است؛ افت بسته بیش از ۲٪ است"
+          : `${Number(v.problems_count || 0).toLocaleString("fa-IR")} مشکل ثبت‌شده`;
 
     return `
       <div class="attention-item" data-select="${escapeHtml(v.vehicle_id)}">
@@ -551,10 +559,19 @@ function renderSelectedVehicle(vehicle) {
   $("selectedVehicleSubtitle").textContent = `آخرین ارزیابی سلامت: ${formatClock(health.last_update)}`;
 
   const notice = $("healthNotice");
-  notice.className = `health-notice ${status === "problem" ? "danger" : status === "unknown" ? "warning" : "success"}`;
+  notice.className = `health-notice ${
+    status === "problem" ? "danger"
+      : status === "unstable" ? "unstable"
+      : status === "unknown" || status === "disconnected" ? "warning"
+      : "success"
+  }`;
 
   if (status === "problem") {
     notice.textContent = "حداقل یک تجهیز این خودرو دارای اختلال است. تجهیزات دارای مشکل را در کارت‌های زیر بررسی کن.";
+  } else if (status === "unstable") {
+    notice.textContent = "ارتباط روتر ناپایدار است؛ میزان افت بسته بیش از ۲٪ و حداکثر ۹۸٪ است. تا زمان رفع ناپایداری، وضعیت سایر تجهیزات در نتیجه کلی سلامت اثر ندارد.";
+  } else if (status === "disconnected") {
+    notice.textContent = "ارتباط روتر قطع است؛ امکان ارزیابی وضعیت تجهیزات وابسته وجود ندارد.";
   } else if (!health.fresh || status === "unknown") {
     notice.textContent = `گزارش سلامت به‌روز برای این خودرو در دسترس نیست. زمان سپری‌شده از آخرین گزارش: ${formatAge(health.age_seconds)}. وضعیت تجهیزات زیر جداگانه و بر اساس آخرین داده دریافتی نمایش داده می‌شود.`;
   } else {

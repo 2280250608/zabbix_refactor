@@ -68,11 +68,16 @@ class FakeItemRepository:
 
     def __init__(self):
         self.normal_items = []
+        self.icmp_items = []
         self.trapper_items = []
 
     def ensure_item(self, **kwargs):
         self.normal_items.append(kwargs)
         return "item-%d" % len(self.normal_items)
+
+    def ensure_icmp_item(self, **kwargs):
+        self.icmp_items.append(kwargs)
+        return "icmp-%d" % len(self.icmp_items)
 
     def ensure_trapper_item(self, **kwargs):
         self.trapper_items.append(kwargs)
@@ -124,7 +129,8 @@ class ProvisioningFlowIntegrationTests(unittest.TestCase):
             config={
                 "monitoring": {
                     "history": "30d",
-                    "icmp_interval": "60s",
+                    "icmp_interval": "1m",
+                    "icmp_packets": 10,
                     "service_interval": "60s",
                 },
                 "camera": {
@@ -228,23 +234,39 @@ class ProvisioningFlowIntegrationTests(unittest.TestCase):
             ["10648", "10648", "10648"],
         )
 
-        # سه Item برای NVR و فقط ICMP برای هر یک از سه دوربین
-        self.assertEqual(len(item_repository.normal_items), 6)
+        # دو Item سرویس NVR و چهار Item مربوط به ICMP
+        self.assertEqual(len(item_repository.normal_items), 2)
+        self.assertEqual(len(item_repository.icmp_items), 4)
 
         normal_keys = {
             item["key"] for item in item_repository.normal_items
         }
 
         expected_normal_keys = {
-            "icmpping[192.168.150.205]",
             "net.tcp.service[http,192.168.150.205,80]",
             "net.tcp.service[tcp,192.168.150.205,554]",
         }
-
-        for camera_ip in vehicle["cameras"]:
-            expected_normal_keys.add("icmpping[%s]" % camera_ip)
-
         self.assertEqual(normal_keys, expected_normal_keys)
+
+        expected_icmp_keys = {
+            "icmpping[192.168.150.205,10]",
+        }
+        expected_icmp_keys.update(
+            "icmpping[%s,10]" % camera_ip
+            for camera_ip in vehicle["cameras"]
+        )
+
+        actual_icmp_keys = {
+            item["key"] for item in item_repository.icmp_items
+        }
+        self.assertEqual(actual_icmp_keys, expected_icmp_keys)
+
+        for item in item_repository.icmp_items:
+            self.assertEqual(item["item_type"], 3)
+            self.assertEqual(item["interval"], "1m")
+            self.assertTrue(
+                item["legacy_key"].startswith("icmpping[")
+            )
 
         # چهار Health Trapper و سه Camera Snapshot Trapper
         self.assertEqual(len(item_repository.trapper_items), 7)

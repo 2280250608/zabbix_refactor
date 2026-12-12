@@ -1,6 +1,6 @@
 """
 مسئولیت: ارزیابی سلامت و دسترس‌پذیری Router.
-وظایف: بررسی SNMP، سه نمونه متوالی ICMP و Triggerهای اطلاع‌رسانی.
+وظایف: بررسی مستقل SNMP، تعیین دسترس‌پذیری با یک نمونه ICMP و Triggerهای اطلاع‌رسانی.
 وابستگی‌ها: توابع مشترک ارزیاب و HealthRepository.
 محدودیت: خرابی ICMP به‌تنهایی وضعیت سلامت کلی را تغییر نمی‌دهد.
 """
@@ -20,44 +20,28 @@ class RouterEvaluator:
 
     def _confirmed_ping(self, ping_item, loss_item, timeout):
         """
-        نتیجه سه بسته ICMP در یک اجرای Zabbix را از ICMP loss می‌خواند.
-        تاریخچه چند اجرای یک‌دقیقه‌ای نباید با هم ترکیب شود.
+        وضعیت شبکه از آخرین نمونه معتبر ICMP loss تعیین می‌شود.
+        نبود یا نامعتبر بودن Loss به معنی نامشخص بودن پایش است.
         """
-        if not is_data_fresh(ping_item, timeout, self.clock()):
-            return "unknown"
-
-        if not is_data_fresh(loss_item, timeout, self.clock()):
+        now = self.clock()
+        if not is_data_fresh(loss_item, timeout, now):
             return "unknown"
 
         try:
-            ping_clock = int(ping_item["lastclock"])
-            loss_clock = int(loss_item["lastclock"])
-            ping_value = float(ping_item["lastvalue"])
-            loss_value = float(loss_item["lastvalue"])
+            loss = float(loss_item["lastvalue"])
         except (KeyError, TypeError, ValueError):
             return "unknown"
 
-        # هر دو مقدار باید متعلق به یک چرخه بررسی باشند.
-        if abs(ping_clock - loss_clock) > 30:
+        if not 0.0 <= loss <= 100.0:
             return "unknown"
 
-        if ping_value not in (0.0, 1.0):
-            return "unknown"
-
-        if not 0.0 <= loss_value <= 100.0:
-            return "unknown"
-
-        if loss_value == 0.0 and ping_value == 1.0:
+        if loss <= 2.0:
             return "available"
 
-        if loss_value == 100.0 and ping_value == 0.0:
-            return "disconnected"
-
-        if 0.0 < loss_value < 100.0 and ping_value == 1.0:
+        if loss <= 98.0:
             return "unstable"
 
-        # ناسازگاری بین Ping و Loss
-        return "unknown"
+        return "disconnected"
 
     def evaluate(self, items, triggers, config, default_timeout, severity):
         timeout = int(config.get("data_timeout", default_timeout))
@@ -80,6 +64,8 @@ class RouterEvaluator:
 
         if ping_status == "disconnected":
             status = "disconnected"
+        elif ping_status == "unstable":
+            status = "unstable"
         elif ping_status == "available":
             status = "healthy"
         else:
@@ -89,6 +75,10 @@ class RouterEvaluator:
         if ping_status == "disconnected":
             add_notification(
                 notifications, "router", "Router ICMP ping is unavailable"
+            )
+        elif ping_status == "unstable":
+            add_notification(
+                notifications, "router", "Router ICMP connection is unstable"
             )
 
         icmp_results = {}
@@ -108,7 +98,10 @@ class RouterEvaluator:
                 icmp_unknowns.append(name)
             else:
                 try:
-                    icmp_results[name] = float(item["lastvalue"])
+                    value = float(item["lastvalue"])
+                    if kind == "loss" and not 0.0 <= value <= 100.0:
+                        raise ValueError("ICMP loss outside valid range")
+                    icmp_results[name] = value
                 except (KeyError, TypeError, ValueError):
                     icmp_results[name] = "unknown"
                     icmp_unknowns.append(name)

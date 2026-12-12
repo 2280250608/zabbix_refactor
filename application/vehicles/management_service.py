@@ -65,6 +65,7 @@ class VehicleManagementService:
 
         trigger_service = TriggerService(
             repository=trigger_repository,
+            config=config,
         )
 
         health_item_service = HealthItemService(

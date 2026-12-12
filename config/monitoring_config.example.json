@@ -16,6 +16,7 @@
   "monitoring": {
     "history": "30d",
     "icmp_interval": "1m",
+    "icmp_packets": 10,
     "service_interval": "2m"
   },
   "camera": {

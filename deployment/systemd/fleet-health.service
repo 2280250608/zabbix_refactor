@@ -1,7 +1,7 @@
 # مسئولیت: اجرای دائمی پردازشگر دوره‌ای سلامت ناوگان.
 # کاربر اجرا: monitoring
 # دسترسی تکمیلی: گروه zabbix برای خواندن API Token
-# حالت اجرا: فقط‌خواندنی؛ ارسال Trapper فعال نیست.
+# حالت اجرا: ارزیابی و ارسال دوره‌ای سلامت به Zabbix Trapper.
 # توقف: دریافت SIGTERM و خروج کنترل‌شده از Scheduler.
 
 [Unit]
@@ -19,7 +19,7 @@ SupplementaryGroups=zabbix
 WorkingDirectory=/opt/zabbix-monitoring-2
 Environment=PYTHONUNBUFFERED=1
 
-ExecStart=/usr/bin/python3 -m interfaces.cli.health
+ExecStart=/usr/bin/python3 -m interfaces.cli.health --send
 
 Restart=on-failure
 RestartSec=10

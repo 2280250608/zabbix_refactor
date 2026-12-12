@@ -60,4 +60,4 @@ status_rules:
   healthy: "سالم"
   problem: "دارای مشکل"
   unknown: "بدون داده"
-  disconnected: "قطع ارتباط"
+  disconnected: "قطع ارتباط"\n  unstable: "ناپایدار"

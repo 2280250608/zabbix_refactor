@@ -3,55 +3,55 @@
   "triggers": [
     {
       "name": "NVR: Device unreachable",
-      "expression": "max(/{host}/icmpping[{nvr_ip}],#3)=0",
+      "expression": "last(/{host}/icmpping[{nvr_ip},{icmp_packets}])=0",
       "priority": 4,
       "status": 0
     },
     {
       "name": "NVR: HTTP service unavailable",
-      "expression": "last(/{host}/icmpping[{nvr_ip}])=1 and last(/{host}/net.tcp.service[http,{nvr_ip},80])=0",
+      "expression": "last(/{host}/icmpping[{nvr_ip},{icmp_packets}])=1 and last(/{host}/net.tcp.service[http,{nvr_ip},80])=0",
       "priority": 3,
       "status": 0
     },
     {
       "name": "NVR: RTSP service unavailable",
-      "expression": "last(/{host}/icmpping[{nvr_ip}])=1 and last(/{host}/net.tcp.service[tcp,{nvr_ip},554])=0",
+      "expression": "last(/{host}/icmpping[{nvr_ip},{icmp_packets}])=1 and last(/{host}/net.tcp.service[tcp,{nvr_ip},554])=0",
       "priority": 3,
       "status": 0
     },
     {
       "name": "Camera 1: Unreachable",
-      "expression": "max(/{host}/icmpping[{camera1_ip}],#3)=0",
+      "expression": "last(/{host}/icmpping[{camera1_ip},{icmp_packets}])=0",
       "priority": 2,
       "status": 0
     },
     {
       "name": "Camera 1: Snapshot unavailable",
-      "expression": "last(/{host}/icmpping[{camera1_ip}])=1 and nodata(/{host}/camera_snapshot_available[{camera1_ip}],6m)=0 and last(/{host}/camera_snapshot_available[{camera1_ip}])=0",
+      "expression": "last(/{host}/icmpping[{camera1_ip},{icmp_packets}])=1 and nodata(/{host}/camera_snapshot_available[{camera1_ip}],6m)=0 and last(/{host}/camera_snapshot_available[{camera1_ip}])=0",
       "priority": 2,
       "status": 0
     },
     {
       "name": "Camera 2: Unreachable",
-      "expression": "max(/{host}/icmpping[{camera2_ip}],#3)=0",
+      "expression": "last(/{host}/icmpping[{camera2_ip},{icmp_packets}])=0",
       "priority": 2,
       "status": 0
     },
     {
       "name": "Camera 2: Snapshot unavailable",
-      "expression": "last(/{host}/icmpping[{camera2_ip}])=1 and nodata(/{host}/camera_snapshot_available[{camera2_ip}],6m)=0 and last(/{host}/camera_snapshot_available[{camera2_ip}])=0",
+      "expression": "last(/{host}/icmpping[{camera2_ip},{icmp_packets}])=1 and nodata(/{host}/camera_snapshot_available[{camera2_ip}],6m)=0 and last(/{host}/camera_snapshot_available[{camera2_ip}])=0",
       "priority": 2,
       "status": 0
     },
     {
       "name": "Camera 3: Unreachable",
-      "expression": "max(/{host}/icmpping[{camera3_ip}],#3)=0",
+      "expression": "last(/{host}/icmpping[{camera3_ip},{icmp_packets}])=0",
       "priority": 2,
       "status": 0
     },
     {
       "name": "Camera 3: Snapshot unavailable",
-      "expression": "last(/{host}/icmpping[{camera3_ip}])=1 and nodata(/{host}/camera_snapshot_available[{camera3_ip}],6m)=0 and last(/{host}/camera_snapshot_available[{camera3_ip}])=0",
+      "expression": "last(/{host}/icmpping[{camera3_ip},{icmp_packets}])=1 and nodata(/{host}/camera_snapshot_available[{camera3_ip}],6m)=0 and last(/{host}/camera_snapshot_available[{camera3_ip}])=0",
       "priority": 2,
       "status": 0
     }

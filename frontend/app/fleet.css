@@ -1354,7 +1354,7 @@ select:focus-visible {
 
 .legacy-kpi-main {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 15px;
   min-width: 0;
 }
@@ -1639,6 +1639,7 @@ select:focus-visible {
   }
 
   .legacy-kpi-main {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
   }
 
@@ -3317,4 +3318,99 @@ body {
 
 .unstable-label {
   color: #e8b45d;
+}
+
+/* Interactive 3D fleet health chart */
+.health3d-wrap {
+  display: flex;
+  flex: 0 1 250px;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.health3d-chart {
+  display: block;
+  width: min(100%, 250px);
+  height: auto;
+  overflow: visible;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.health3d-chart:active {
+  cursor: grabbing;
+}
+
+.health3d-total {
+  fill: #fff;
+  font-size: 23px;
+  font-weight: 800;
+}
+
+.health3d-caption {
+  fill: #aebdd0;
+  font-size: 10px;
+}
+
+.health3d-segment {
+  cursor: pointer;
+  transition: filter .15s ease;
+}
+
+.health3d-segment:hover {
+  filter: brightness(1.2);
+}
+
+.health3d-hint {
+  color: var(--muted);
+  font-size: 9px;
+}
+
+.health3d-tooltip {
+  display: flex;
+  min-height: 43px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 5px 10px;
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.health3d-tooltip strong {
+  font-size: 11px;
+}
+
+.health3d-tooltip small {
+  opacity: .8;
+}
+
+.health3d-no-data {
+  display: flex;
+  width: 100%;
+  justify-content: center;
+  gap: 10px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border-soft);
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.health3d-no-data strong {
+  color: #d6a36e;
+}
+
+@media (max-width: 480px) {
+  .health3d-wrap {
+    flex-basis: 210px;
+    width: 100%;
+  }
+
+  .health3d-chart {
+    width: min(100%, 220px);
+  }
 }

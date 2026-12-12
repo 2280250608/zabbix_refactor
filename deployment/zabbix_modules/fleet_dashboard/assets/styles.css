@@ -109,7 +109,7 @@ h1 { font-size: 25px; margin: 9px 0 4px; font-weight: 700; }
 }
 .kpi-main-group {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 15px;
   min-width: 0;
 }
@@ -154,9 +154,10 @@ h1 { font-size: 25px; margin: 9px 0 4px; font-weight: 700; }
 .kpi-icon.green { background: #29c58a1b; color: var(--green); }
 .kpi-icon.red { background: #f06b761b; color: var(--red); }
 .kpi-icon.amber { background: #eab75b1b; color: var(--amber); }
+.kpi-icon.purple { background: #a78bfa1b; color: #c4b5fd; }
 .kpi-icon.gray { background: #94a3b818; color: #94a3b8; }
 .kpi-value { font-size: 29px; font-weight: 800; margin-top: 7px; line-height: 1.3; }
-.green-text { color: var(--green); } .red-text { color: var(--red); } .amber-text { color: var(--amber); } .gray-text { color: #94a3b8; }
+.green-text { color: var(--green); } .red-text { color: var(--red); } .amber-text { color: var(--amber); } .purple-text { color: #c4b5fd; } .gray-text { color: #94a3b8; }
 .kpi-foot { color: #71849e; font-size: 10px; margin-top: 5px; }
 
 .overview-grid { display: grid; grid-template-columns: 1fr 1.35fr; gap: 15px; margin-bottom: 17px; }
@@ -210,6 +211,7 @@ h1 { font-size: 25px; margin: 9px 0 4px; font-weight: 700; }
 .problem-dot { background: var(--red); }
 .unknown-dot { background: #eab75b; }
 .disconnected-dot { background: #60a5fa; }
+.unstable-dot { background: #a78bfa; }
 
 /* نمودار میله‌ای شروع و رفع خرابی ناوگان */
 .failure-trend {
@@ -381,6 +383,7 @@ h1 { font-size: 25px; margin: 9px 0 4px; font-weight: 700; }
 .status-pill.problem { background: #f06b7618; color: var(--red); }
 .status-pill.unknown { background: #94a3b818; color: #94a3b8; }
 .status-pill.disconnected { background: #eab75b1b; color: var(--amber); }
+.status-pill.unstable { background: #a78bfa20; color: #c4b5fd; }
 
 .vehicles-panel, .details-panel { margin-bottom: 17px; }
 .vehicles-heading { margin-bottom: 13px; }
@@ -549,6 +552,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .health-notice.warning { color: #f0c875; background: #eab75b12; border: 1px solid #eab75b35; }
 .health-notice.danger { color: #f18b94; background: #f06b7612; border: 1px solid #f06b7635; }
 .health-notice.success { color: #6ed9ae; background: #29c58a12; border: 1px solid #29c58a35; }
+.health-notice.unstable { color: #c4b5fd; background: #a78bfa12; border: 1px solid #a78bfa45; }
 .hidden { display: none; }
 .equipment-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 11px; }
 .equipment-card { background: #142238; border: 1px solid #263a55; border-radius: 10px; padding: 13px; min-width: 0; }

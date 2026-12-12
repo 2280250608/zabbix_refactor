@@ -45,12 +45,14 @@ class HealthBaseTests(unittest.TestCase):
 
     def test_status_precedence(self):
         self.assertEqual(resolve_status(True, [], []), "disconnected")
+        self.assertEqual(
+            resolve_status(False, [1], [1], router_unstable=True),
+            "unstable"
+        )
         self.assertEqual(resolve_status(False, [1], [1]), "problem")
         self.assertEqual(resolve_status(False, [], [1]), "unknown")
         self.assertEqual(resolve_status(False, [], [], False), "healthy")
 
-
-class DownstreamDisconnectTests(unittest.TestCase):
     def test_router_disconnect_marks_all_downstream_equipment_unknown(self):
         equipment = {
             "router": {
@@ -241,6 +243,20 @@ class RouterEvaluatorTests(unittest.TestCase):
             items, [], {}, 180, 2
         )
 
+    def test_loss_threshold_boundaries(self):
+        cases = (
+            ("0", "available"),
+            ("2", "available"),
+            ("2.01", "unstable"),
+            ("98", "unstable"),
+            ("98.01", "disconnected"),
+            ("100", "disconnected"),
+        )
+        for loss, expected in cases:
+            with self.subTest(loss=loss):
+                result = self.evaluate_router(loss=loss)
+                self.assertEqual(result["ping_status"], expected)
+
     def test_zero_loss_and_successful_ping_are_healthy(self):
         result = self.evaluate_router()
 
@@ -263,54 +279,66 @@ class RouterEvaluatorTests(unittest.TestCase):
 
     def test_partial_packet_loss_is_unstable(self):
         result = self.evaluate_router(ping="1", loss="33.3333")
-
         self.assertEqual(result["ping_status"], "unstable")
-        self.assertEqual(result["status"], "unknown")
+        self.assertEqual(result["status"], "unstable")
         self.assertNotIn(
             "Mikrotik: ICMP ping", result["icmp_unknowns"]
         )
 
-    def test_missing_loss_data_makes_ping_unknown(self):
+    def test_missing_loss_data_results_in_unknown(self):
         result = self.evaluator.evaluate(
             [item("Mikrotik: ICMP ping", item_id="ping")],
             [], {}, 180, 2
         )
-
         self.assertEqual(result["ping_status"], "unknown")
         self.assertEqual(result["status"], "unknown")
         self.assertIn(
-            "Mikrotik: ICMP ping", result["icmp_unknowns"]
+            "Mikrotik: ICMP loss", result["icmp_unknowns"]
         )
 
-    def test_different_cycles_make_ping_unknown(self):
+    def test_fresh_loss_sample_is_authoritative_independent_of_ping_clock(self):
         result = self.evaluate_router(
-            ping_clock=NOW,
-            loss_clock=NOW - 60
+            ping_clock=NOW - 500,
+            loss_clock=NOW,
+            ping_state="1"
         )
+        self.assertEqual(result["ping_status"], "available")
+        self.assertEqual(result["status"], "healthy")
 
+    def test_stale_loss_data_results_in_unknown(self):
+        result = self.evaluate_router(loss_clock=NOW - 181)
         self.assertEqual(result["ping_status"], "unknown")
         self.assertEqual(result["status"], "unknown")
-
-    def test_stale_loss_data_makes_ping_unknown(self):
-        result = self.evaluate_router(
-            loss_clock=NOW - 181
+        self.assertIn(
+            "Mikrotik: ICMP loss", result["icmp_unknowns"]
         )
 
-        self.assertEqual(result["ping_status"], "unknown")
-
-    def test_inconsistent_ping_and_loss_make_status_unknown(self):
+    def test_full_loss_is_disconnected_even_if_ping_succeeded(self):
         result = self.evaluate_router(ping="1", loss="100")
+        self.assertEqual(result["ping_status"], "disconnected")
+        self.assertEqual(result["status"], "disconnected")
 
+    def test_invalid_loss_value_results_in_unknown(self):
+        result = self.evaluate_router(ping="1", loss="150")
+        self.assertEqual(result["ping_status"], "unknown")
+        self.assertEqual(result["status"], "unknown")
+        self.assertIn(
+            "Mikrotik: ICMP loss", result["icmp_unknowns"]
+        )
+
+    def test_failed_ping_without_loss_data_is_unknown(self):
+        result = self.evaluator.evaluate(
+            [item("Mikrotik: ICMP ping", "0", item_id="ping")],
+            [], {}, 180, 2
+        )
         self.assertEqual(result["ping_status"], "unknown")
         self.assertEqual(result["status"], "unknown")
 
-    def test_invalid_loss_value_makes_ping_unknown(self):
-        result = self.evaluate_router(ping="1", loss="150")
+    def test_zero_loss_is_connected_even_if_ping_value_is_zero(self):
+        result = self.evaluate_router(ping="0", loss="0")
+        self.assertEqual(result["ping_status"], "available")
+        self.assertEqual(result["status"], "healthy")
 
-        self.assertEqual(result["ping_status"], "unknown")
-
-
-class EquipmentEvaluatorTests(unittest.TestCase):
     def test_nvr_failed_http_is_problem(self):
         items = [
             item("NVR: ICMP ping"),

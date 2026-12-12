@@ -42,8 +42,11 @@ export function Metric({
     className,
   ].filter(Boolean).join(' ');
 
+
   return (
-    <article className={classes}>
+    <article
+      className={classes}
+    >
       <div className="metric-card__top">
         <span>{label}</span>
         <span className="metric-card__icon">{icon}</span>

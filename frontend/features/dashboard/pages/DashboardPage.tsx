@@ -10,6 +10,204 @@ import type { ApiClient } from '../../../shared/types/api-client';
 
 const formatMetricValue = (value: number) => value.toLocaleString('fa-IR');
 
+type HealthSlice = { label: string; value: number; color: string };
+
+function ringPoints(start: number, end: number, rx: number, ry: number, inner: number, offset: number, step = 4) {
+  const count = Math.max(2, Math.ceil(Math.abs(end - start) / step));
+  const angles = Array.from({ length: count + 1 }, (_, i) =>
+    (start + (end - start) * i / count + offset) * Math.PI / 180
+  );
+  const outer = angles.map(a => [150 + Math.cos(a) * rx, 104 + Math.sin(a) * ry]);
+  const inside = [...angles].reverse().map(a => [
+    150 + Math.cos(a) * rx * inner,
+    104 + Math.sin(a) * ry * inner,
+  ]);
+  return { angles, outer, inside };
+}
+
+function polygonPath(points: number[][], dy = 0) {
+  if (!points.length) return '';
+  return points.map((point, i) =>
+    `${i ? 'L' : 'M'}${point[0].toFixed(2)},${(point[1] + dy).toFixed(2)}`
+  ).join(' ') + ' Z';
+}
+
+function visibleLowerArc(start: number, end: number, offset: number, rx: number, ry: number, depth: number) {
+  const count = Math.max(2, Math.ceil(Math.abs(end - start) / 3));
+  const points: number[][] = [];
+  for (let i = 0; i <= count; i++) {
+    const a = (start + (end - start) * i / count + offset) * Math.PI / 180;
+    if (Math.sin(a) >= 0) {
+      points.push([150 + Math.cos(a) * rx, 104 + Math.sin(a) * ry]);
+    }
+  }
+  if (points.length < 2) return '';
+  return polygonPath([...points, ...points.slice().reverse().map(([x, y]) => [x, y + depth])]);
+}
+
+function Health3DChart({ distribution, total, noData }: {
+  distribution: HealthSlice[];
+  total: number;
+  noData: number;
+}) {
+  const [rotation, setRotation] = useState(-90);
+  const [hovered, setHovered] = useState<HealthSlice | null>(null);
+  const [isPointerOver, setIsPointerOver] = useState(false);
+
+  useEffect(() => {
+    if (!isPointerOver) return;
+
+    const timer = window.setInterval(() => {
+      setRotation(current => (current + 0.6) % 360);
+    }, 30);
+
+    return () => window.clearInterval(timer);
+  }, [isPointerOver]);
+  const denominator = distribution.reduce((sum, item) => sum + item.value, 0) || 1;
+  let cursor = 0;
+
+  const slices = distribution.map(item => {
+    const start = cursor;
+    const end = cursor + item.value / denominator * 360;
+    cursor = end;
+    return { ...item, start, end };
+  }).filter(item => item.value > 0);
+
+  const noDataColor = '#55b8e8';
+  const noDataRatio = total > 0 ? Math.min(noData, total) / total : 0;
+  const noDataEnd = -90 + noDataRatio * 360;
+  const noDataTrack = ringPoints(-90, 270, 139, 77, .84, rotation);
+  const noDataSlice = ringPoints(-90, noDataEnd, 139, 77, .84, rotation);
+  const noDataOuterSide = noData > 0
+    ? visibleLowerArc(-90, noDataEnd, rotation, 139, 77, 18)
+    : '';
+  const noDataInnerAngles = noDataSlice.angles.filter(a => Math.sin(a) >= 0);
+  const noDataInnerSide = noDataInnerAngles.length > 1
+    ? polygonPath([
+        ...noDataInnerAngles.map(a => [150 + Math.cos(a) * 139 * .84, 104 + Math.sin(a) * 77 * .84]),
+        ...noDataInnerAngles.slice().reverse().map(a => [150 + Math.cos(a) * 139 * .84, 104 + Math.sin(a) * 77 * .84 + 18]),
+      ])
+    : '';
+
+  return (
+    <div className="health3d-wrap">
+      <svg
+        className="health3d-chart"
+        viewBox="0 0 300 225"
+        role="img"
+        aria-label={`نمودار سه‌بعدی سلامت ${total} خودرو`}
+        onPointerEnter={() => setIsPointerOver(true)}
+        onPointerLeave={() => {
+          setIsPointerOver(false);
+          setHovered(null);
+        }}
+      >
+        <defs>
+          <filter id="health3d-shadow" x="-30%" y="-30%" width="160%" height="180%">
+            <feGaussianBlur stdDeviation="7" />
+          </filter>
+          {slices.map((slice, i) => (
+            <linearGradient key={i} id={`health3d-${i}`} x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor={slice.color} />
+              <stop offset="100%" stopColor={slice.color} stopOpacity=".72" />
+            </linearGradient>
+          ))}
+          <linearGradient id="health3d-no-data" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor={noDataColor} />
+            <stop offset="100%" stopColor="#2785bd" />
+          </linearGradient>
+        </defs>
+
+        <ellipse cx="150" cy="116" rx="140" ry="77" fill="#000" opacity=".32" filter="url(#health3d-shadow)" />
+
+        <path
+          d={visibleLowerArc(-90, 270, rotation, 139, 77, 18)}
+          fill="#17283a"
+        />
+        <path
+          d={polygonPath([...noDataTrack.outer, ...noDataTrack.inside])}
+          fill="#26394d"
+          stroke="rgba(255,255,255,.12)"
+          strokeWidth="1"
+        />
+        {noData > 0 && (
+          <g>
+            {noDataOuterSide && <path d={noDataOuterSide} fill="#2785bd" opacity=".75" />}
+            {noDataInnerSide && <path d={noDataInnerSide} fill="#2785bd" opacity=".55" />}
+            <path
+              d={polygonPath([...noDataSlice.outer, ...noDataSlice.inside])}
+              fill="url(#health3d-no-data)"
+              stroke="rgba(255,255,255,.35)"
+              strokeWidth="1"
+              className="health3d-segment"
+              onPointerEnter={() => setHovered({
+                label: 'بدون داده',
+                value: noData,
+                color: noDataColor,
+              })}
+              onPointerLeave={() => setHovered(null)}
+            >
+              <title>{`بدون داده: ${noData.toLocaleString('fa-IR')} خودرو`}</title>
+            </path>
+          </g>
+        )}
+
+        {slices.map((slice, i) => {
+          const points = ringPoints(slice.start, slice.end, 112, 62, .53, rotation);
+          const outerSide = visibleLowerArc(slice.start, slice.end, rotation, 112, 62, 18);
+          const innerAngles = points.angles.filter(a => Math.sin(a) >= 0);
+          const innerSide = innerAngles.length > 1
+            ? polygonPath([
+                ...innerAngles.map(a => [150 + Math.cos(a) * 112 * .53, 104 + Math.sin(a) * 62 * .53]),
+                ...innerAngles.slice().reverse().map(a => [150 + Math.cos(a) * 112 * .53, 104 + Math.sin(a) * 62 * .53 + 18]),
+              ])
+            : '';
+          const top = polygonPath([...points.outer, ...points.inside]);
+          const percent = (slice.value / denominator * 100).toFixed(1);
+
+          return (
+            <g key={slice.label}>
+              {outerSide && <path d={outerSide} fill={slice.color} opacity=".58" />}
+              {innerSide && <path d={innerSide} fill={slice.color} opacity=".42" />}
+              <path
+                d={top}
+                fill={`url(#health3d-${i})`}
+                stroke="rgba(255,255,255,.24)"
+                strokeWidth="1"
+                className="health3d-segment"
+                onPointerEnter={() => setHovered(slice)}
+                onPointerLeave={() => setHovered(null)}
+              >
+                <title>{`${slice.label}: ${slice.value.toLocaleString('fa-IR')} خودرو (${percent}٪)`}</title>
+              </path>
+            </g>
+          );
+        })}
+
+        <ellipse cx="150" cy="104" rx="58" ry="32" fill="#101b2a" stroke="rgba(255,255,255,.16)" />
+        <text x="150" y="101" textAnchor="middle" className="health3d-total">
+          {total.toLocaleString('fa-IR')}
+        </text>
+        <text x="150" y="118" textAnchor="middle" className="health3d-caption">خودرو</text>
+      </svg>
+
+      <div className="health3d-hint">رینگ داخلی: وضعیت سلامت | رینگ بیرونی: بدون داده — برای چرخش، نشانگر را روی نمودار قرار دهید</div>
+      <div className="health3d-tooltip" aria-live="polite">
+        {hovered ? (
+          <>
+            <strong style={{ color: hovered.color }}>{hovered.label}</strong>
+            <span>{hovered.value.toLocaleString('fa-IR')} خودرو</span>
+            <small>{(hovered.value / denominator * 100).toLocaleString('fa-IR', { maximumFractionDigits: 1 })}٪ از ناوگان</small>
+          </>
+        ) : (
+          <span>برای مشاهده جزئیات، روی یک بخش بروید</span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+
 export function DashboardPage({
   fleet,
   client,
@@ -32,22 +230,17 @@ export function DashboardPage({
   const problem = counts?.problem || 0;
   const unknown = counts?.unknown || 0;
   const disconnected = counts?.disconnected || 0;
+  const unstable = counts?.unstable || 0;
   const noData = (counts?.healthy_without_data ?? 0) + (counts?.problem_without_data ?? 0);
-  const denominator = Math.max(total, 1);
-  const noDataPercent = Math.min(100, noData / denominator * 100);
 
-  const distribution = [
+  const distribution: HealthSlice[] = [
     { label: 'سالم', value: healthy, color: '#29c58a' },
     { label: 'دارای مشکل', value: problem, color: '#f06b76' },
+    { label: 'پینگ ناپایدار', value: unstable, color: '#a78bfa' },
     { label: 'نامشخص', value: unknown, color: '#8294aa' },
     { label: 'قطع ارتباط', value: disconnected, color: '#eab75b' },
   ];
 
-  const gradient = distribution.reduce((result, item, index) => {
-    const start = distribution.slice(0, index).reduce((sum, part) => sum + part.value, 0) / denominator * 100;
-    const end = start + item.value / denominator * 100;
-    return [...result, `${item.color} ${start}% ${end}%`];
-  }, [] as string[]).join(', ');
 
   const hasNoData = (vehicle: Vehicle) =>
     vehicle.equipment.router?.checks?.snmp?.status !== 'healthy';
@@ -121,6 +314,7 @@ export function DashboardPage({
             ]}
           />
           <Metric label="قطع ارتباط" value={disconnected} tone="warning" formatValue={formatMetricValue} icon="!" hint="عدم پاسخ‌گویی روتر" />
+          <Metric label="پینگ ناپایدار" value={unstable} tone="info" formatValue={formatMetricValue} icon="≈" hint="افت یا نوسان بسته‌های Ping" />
         </div>
 
         <div className="legacy-kpi-divider" aria-hidden="true" />
@@ -141,23 +335,11 @@ export function DashboardPage({
           </div>
 
           <div className="health-summary legacy-donut-layout">
-            <div
-              className="health-donut legacy-donut"
-              style={{ background: `conic-gradient(${gradient})` }}
-              aria-label={`توزیع سلامت ${total} خودرو؛ ${noData} خودرو بدون داده`}
-            >
-              <div
-                className="health-donut__data-ring"
-                style={{
-                  background: `conic-gradient(#9a6a3a 0 ${noDataPercent}%, rgba(154,106,58,.14) ${noDataPercent}% 100%)`,
-                }}
-                title={`بدون داده: ${noData}`}
-              />
-              <div className="health-donut__center">
-                <strong>{total.toLocaleString('fa-IR')}</strong>
-                <span>خودرو</span>
-              </div>
-            </div>
+            <Health3DChart
+              distribution={distribution}
+              total={total}
+              noData={noData}
+            />
             <div className="health-legend">
               {distribution.map((item) => (
                 <div className="health-legend__item" key={item.label}>
@@ -165,10 +347,6 @@ export function DashboardPage({
                   <strong>{item.value.toLocaleString('fa-IR')}</strong>
                 </div>
               ))}
-              <div className="health-legend__item health-legend__item--no-data">
-                <span><i />بدون داده</span>
-                <strong>{noData.toLocaleString('fa-IR')}</strong>
-              </div>
             </div>
           </div>
 

@@ -8,9 +8,11 @@
 
 
 def resolve_status(router_disconnected, problems, unknowns,
-                   unknown_if_no_data=True):
+                   unknown_if_no_data=True, router_unstable=False):
     if router_disconnected:
         return "disconnected"
+    if router_unstable:
+        return "unstable"
     if problems:
         return "problem"
     if unknowns and unknown_if_no_data:

@@ -47,13 +47,13 @@ VEHICLE = {
 TRIGGER_DEFINITIONS = [
     {
         "name": "NVR: Device unreachable",
-        "expression": "max(/{host}/icmpping[{nvr_ip}],#3)=0",
+        "expression": "last(/{host}/icmpping[{nvr_ip},{icmp_packets}])=0",
         "priority": 4,
         "status": 0,
     },
     {
         "name": "Camera 1: Unreachable",
-        "expression": "max(/{host}/icmpping[{camera1_ip}],#3)=0",
+        "expression": "last(/{host}/icmpping[{camera1_ip},{icmp_packets}])=0",
         "priority": 2,
         "status": 0,
     },
@@ -232,51 +232,65 @@ class TriggerServiceTests(unittest.TestCase):
             self.assertEqual(invocation.kwargs["host_id"], "10648")
         repository.update.assert_not_called()
 
-    def test_unchanged_triggers_are_rejected_as_conflicts(self):
+    def test_unchanged_triggers_are_left_unchanged(self):
         existing = [
             {
                 "triggerid": "1",
                 "description": "NVR: Device unreachable",
-                "expression": "max(/1050/icmpping[192.168.150.205], #3)=0",
+                "expression": "last(/1050/icmpping[192.168.150.205,10])=0",
                 "priority": "4",
                 "status": "0",
             },
             {
                 "triggerid": "2",
                 "description": "Camera 1: Unreachable",
-                "expression": "max(/1050/icmpping[192.168.150.208],#3)=0",
+                "expression": "last(/1050/icmpping[192.168.150.208,10])=0",
                 "priority": "2",
                 "status": "0",
             },
         ]
 
         service, repository = self.make_service(existing)
+        result = service.configure("10648", VEHICLE)
 
-        with self.assertRaisesRegex(RuntimeError, "already exist"):
-            service.configure("10648", VEHICLE)
-
+        self.assertEqual(result, {
+            "created": 0,
+            "unchanged": 2,
+            "updated": 0,
+            "mismatched": 0,
+            "total": 2,
+        })
         repository.create.assert_not_called()
         repository.update.assert_not_called()
-
-    def test_changed_trigger_is_rejected_without_update(self):
+    def test_changed_trigger_is_updated(self):
         existing = [
             {
                 "triggerid": "1",
                 "description": "NVR: Device unreachable",
-                "expression": "last(/1050/icmpping)=0",
+                "expression": "max(/1050/icmpping[192.168.150.205],#3)=0",
                 "priority": "3",
                 "status": "0",
             },
         ]
 
         service, repository = self.make_service(existing)
+        result = service.configure("10648", VEHICLE)
 
-        with self.assertRaisesRegex(RuntimeError, "already exist"):
-            service.configure("10648", VEHICLE)
-
-        repository.update.assert_not_called()
-        repository.create.assert_not_called()
-
+        self.assertEqual(result, {
+            "created": 1,
+            "unchanged": 0,
+            "updated": 1,
+            "mismatched": 0,
+            "total": 2,
+        })
+        repository.update.assert_called_once_with(
+            "1",
+            {
+                "expression": "last(/1050/icmpping[192.168.150.205,10])=0",
+                "priority": 4,
+            },
+        )
+        repository.create.assert_called_once()
     def test_duplicate_description_is_rejected_without_changes(self):
         existing = [
             {
@@ -297,7 +311,7 @@ class TriggerServiceTests(unittest.TestCase):
 
         service, repository = self.make_service(existing)
 
-        with self.assertRaisesRegex(RuntimeError, "already exist"):
+        with self.assertRaisesRegex(RuntimeError, "Duplicate Trigger description"):
             service.configure("10648", VEHICLE)
 
         repository.update.assert_not_called()
@@ -546,6 +560,7 @@ class EquipmentServiceTests(unittest.TestCase):
                 "history": "30d",
                 "icmp_interval": "1m",
                 "service_interval": "2m",
+                "icmp_packets": 10,
             },
             "camera": {
                 "snapshot_interval": "5m",
@@ -573,10 +588,9 @@ class EquipmentServiceTests(unittest.TestCase):
         )
 
         calls = self.item_repository.ensure_item.call_args_list
-        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(calls), 2)
 
         expected_keys = [
-            "icmpping[192.168.150.205]",
             "net.tcp.service[http,192.168.150.205,80]",
             "net.tcp.service[tcp,192.168.150.205,554]",
         ]
@@ -590,6 +604,15 @@ class EquipmentServiceTests(unittest.TestCase):
             self.assertEqual(item.kwargs["item_type"], 3)
             self.assertEqual(item.kwargs["history"], "30d")
 
+        self.item_repository.ensure_icmp_item.assert_called_once()
+        ping = self.item_repository.ensure_icmp_item.call_args.kwargs
+        self.assertEqual(ping["interface_id"], "20")
+        self.assertEqual(ping["item_type"], 3)
+        self.assertEqual(ping["key"], "icmpping[192.168.150.205,10]")
+        self.assertEqual(ping["legacy_key"], "icmpping[192.168.150.205]")
+        self.assertEqual(ping["interval"], "1m")
+        self.assertEqual(ping["history"], "30d")
+
     def test_configures_camera_ping_and_snapshot(self):
         result = self.service.configure_camera(
             "10648",
@@ -602,12 +625,14 @@ class EquipmentServiceTests(unittest.TestCase):
             "10648"
         )
 
-        self.item_repository.ensure_item.assert_called_once()
-        ping = self.item_repository.ensure_item.call_args.kwargs
+        self.item_repository.ensure_icmp_item.assert_called_once()
+        ping = self.item_repository.ensure_icmp_item.call_args.kwargs
 
         self.assertEqual(ping["interface_id"], "10")
         self.assertEqual(ping["item_type"], 3)
-        self.assertEqual(ping["key"], "icmpping[192.168.150.208]")
+        self.assertEqual(ping["key"], "icmpping[192.168.150.208,10]")
+        self.assertEqual(ping["legacy_key"], "icmpping[192.168.150.208]")
+        self.assertEqual(ping["interval"], "1m")
 
         self.item_repository.ensure_trapper_item.assert_called_once()
         snapshot = self.item_repository.ensure_trapper_item.call_args.kwargs
@@ -629,10 +654,14 @@ class EquipmentServiceTests(unittest.TestCase):
         self.assertEqual(set(result), {"nvr", "cameras"})
         self.assertEqual(len(result["nvr"]), 3)
         self.assertEqual(len(result["cameras"]), 3)
-        self.assertEqual(self.item_repository.ensure_item.call_count, 6)
+        self.assertEqual(self.item_repository.ensure_item.call_count, 2)
+        self.assertEqual(self.item_repository.ensure_icmp_item.call_count, 4)
         self.assertEqual(self.item_repository.ensure_trapper_item.call_count, 3)
 
         for invocation in self.item_repository.ensure_item.call_args_list:
+            self.assertIs(invocation.kwargs["tracker"], tracker)
+
+        for invocation in self.item_repository.ensure_icmp_item.call_args_list:
             self.assertIs(invocation.kwargs["tracker"], tracker)
 
         for invocation in self.item_repository.ensure_trapper_item.call_args_list:
