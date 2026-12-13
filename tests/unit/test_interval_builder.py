@@ -72,7 +72,7 @@ class TestIntervalBuilder(unittest.TestCase):
                 (481, 500, "unknown"),
             ],
         )
-        self.assertEqual(rows[2]["failure_state"], "data_lost")
+        self.assertEqual(rows[2]["failure_state"], "ongoing")
 
     def test_problem_is_ongoing_when_latest_sample_is_recent(self):
         rows = build_intervals(
@@ -103,7 +103,7 @@ class TestIntervalBuilder(unittest.TestCase):
         )
         self.assertTrue(rows[0]["carried_from_before"])
         self.assertFalse(rows[0]["initial_failure"])
-        self.assertEqual(rows[0]["failure_state"], "data_lost")
+        self.assertEqual(rows[0]["failure_state"], "ongoing")
         self.assertFalse(rows[1]["carried_from_before"])
 
     def test_range_builder_rejects_stale_baseline(self):

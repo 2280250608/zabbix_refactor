@@ -93,3 +93,36 @@
 .excel-filter__close {
   justify-self: start;
 }
+
+
+.excel-filter__menu--date-range { width: 250px; }
+.excel-filter__date-fields { display: grid; gap: 10px; }
+.excel-filter__date-fields label {
+  display: grid;
+  gap: 5px;
+  color: var(--ui-text, #d7e3f1);
+  font-size: 11px;
+}
+.excel-filter__date-fields input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  color: var(--ui-text, #e8eef7);
+  color-scheme: dark;
+  background: var(--ui-filter-button-bg, #1b3551);
+  border: 1px solid var(--ui-filter-button-border, #34516f);
+  border-radius: 5px;
+  font: inherit;
+}
+.excel-filter__date-fields > button {
+  justify-self: start;
+  color: var(--ui-filter-button-text, #9bcaff);
+  background: var(--ui-filter-button-bg, #1b3551);
+  border: 1px solid var(--ui-filter-button-border, #34516f);
+  border-radius: 5px;
+  padding: 5px 8px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+}

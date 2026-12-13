@@ -7,6 +7,7 @@ import { VehicleCard } from '../../fleet/components/VehicleCard';
 import { Pagination } from '../components/Pagination';
 import { FailureTrendPanel } from '../../reports/components/FailureTrendPanel';
 import type { ApiClient } from '../../../shared/types/api-client';
+import { isPingUnstable } from '../../../shared/utils/status';
 
 const formatMetricValue = (value: number) => value.toLocaleString('fa-IR');
 
@@ -245,14 +246,11 @@ export function DashboardPage({
   const hasNoData = (vehicle: Vehicle) =>
     vehicle.equipment.router?.checks?.snmp?.status !== 'healthy';
 
-  const hasUnstableNetwork = (vehicle: Vehicle) =>
-    vehicle.equipment.router?.checks?.ping?.status === 'unstable';
-
   const attentionVehicles = fleet?.vehicles.filter(
     (vehicle) =>
       vehicle.health.status !== 'healthy' ||
       hasNoData(vehicle) ||
-      hasUnstableNetwork(vehicle)
+      isPingUnstable(vehicle)
   ) || [];
   const attentionPageSize = 7;
   const attentionTotalPages = Math.max(1, Math.ceil(attentionVehicles.length / attentionPageSize));

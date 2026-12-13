@@ -296,7 +296,9 @@ class Api extends CController {
                     'from',
                     'to',
                     'equipment',
-                    'status'
+                    'status',
+                    'page',
+                    'page_size'
                 ];
 
                 if (array_diff(array_keys($query_params), $allowed_params)) {

@@ -179,8 +179,7 @@ export function VehicleReportPage({ client, onMenuClick }: { client: ApiClient; 
             hasActiveFilters={hasActiveFilters}
             onClearFilters={() => setColumnFilters({ ...EMPTY_FILTERS })}
           >
-            <div className="vehicle-table-wrap">
-              <table className="vehicle-table vehicle-report-table">
+            <table className="vehicle-table vehicle-report-table">
                 <thead>
                   <tr>
                     <th>
@@ -252,8 +251,7 @@ export function VehicleReportPage({ client, onMenuClick }: { client: ApiClient; 
                     </tr>
                   ))}
                 </tbody>
-              </table>
-            </div>
+            </table>
           </DataGrid>
         ) : (
           <div className="state-panel">

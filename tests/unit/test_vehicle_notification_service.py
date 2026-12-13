@@ -83,19 +83,67 @@ class VehicleNotificationServiceTests(unittest.TestCase):
 
         self.assertTrue(result.success)
         self.assertTrue(result.sent)
-        self.assertEqual(result.problem_count, 2)
+        self.assertEqual(result.problem_count, 1)
         self.assertEqual(result.message_id, "message-101")
 
         self.assertEqual(problem_service.calls, ["1050"])
         self.assertEqual(len(provider.calls), 1)
         self.assertIn("گزارش مشکلات فعال خودرو", provider.calls[0])
         self.assertIn("خودرو: 1050", provider.calls[0])
-        self.assertIn("تعداد مشکلات: 2", provider.calls[0])
+        self.assertIn("تعداد مشکلات: 1", provider.calls[0])
+        self.assertIn("ارتباط شبکه‌ای با روتر برقرار نیست", provider.calls[0])
+        self.assertNotIn("دستگاه ضبط تصاویر", provider.calls[0])
 
         self.assertEqual(len(audit.records), 1)
         self.assertEqual(audit.records[0]["vehicle_id"], "1050")
-        self.assertEqual(audit.records[0]["problem_count"], 2)
+        self.assertEqual(audit.records[0]["problem_count"], 1)
         self.assertEqual(audit.records[0]["sent"], True)
+
+
+    def test_all_problems_are_sent_when_router_is_not_disconnected(self):
+        problems = [
+            {
+                "name": "NVR: Device unreachable",
+                "severity": 5,
+                "clock": "1795500000",
+            },
+            {
+                "name": "Camera 2: Unreachable",
+                "severity": 4,
+                "clock": "1795500100",
+            },
+        ]
+
+        service, _, provider, audit = self.make_service(problems)
+        result = service.send_vehicle_problems("1050")
+
+        self.assertTrue(result.sent)
+        self.assertEqual(result.problem_count, 2)
+        self.assertIn("تعداد مشکلات: 2", provider.calls[0])
+        self.assertIn("دستگاه ضبط تصاویر", provider.calls[0])
+        self.assertIn("دوربین شماره 2", provider.calls[0])
+        self.assertEqual(audit.records[0]["problem_count"], 2)
+
+    def test_router_disconnect_title_with_event_prefix_is_detected(self):
+        problems = [
+            {
+                "name": "#12345: Mikrotik: Unavailable by ICMP ping",
+                "severity": 4,
+                "clock": "1795500000",
+            },
+            {
+                "name": "NVR: Device unreachable",
+                "severity": 5,
+                "clock": "1795500100",
+            },
+        ]
+
+        service, _, provider, _ = self.make_service(problems)
+        result = service.send_vehicle_problems("1050")
+
+        self.assertEqual(result.problem_count, 1)
+        self.assertIn("تعداد مشکلات: 1", provider.calls[0])
+        self.assertNotIn("دستگاه ضبط تصاویر", provider.calls[0])
 
     def test_no_active_problems_does_not_call_provider(self):
         service, _, provider, audit = self.make_service([])

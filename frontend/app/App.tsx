@@ -3,22 +3,16 @@ import { apiClient } from './runtime-adapter';
 import type { FleetResponse } from '../shared/types/fleet';
 import { VehicleDetailsProvider } from '../features/fleet/components/VehicleDetails';
 import { Icon } from '../shared/components/Icon';
-import { PageHeader } from '../shared/components/PageHeader';
  import { VehiclesPage } from '../features/vehicles/pages/VehiclesPage';
 import { VehicleReportPage } from '../features/vehicles/pages/VehicleReportPage';
 import { DashboardPage } from '../features/dashboard/pages/DashboardPage';
+import { AlertsHistoryPage } from '../features/reports/pages/AlertsHistoryPage';
+import { EquipmentHistoryPage } from '../features/reports/pages/EquipmentHistoryPage';
+import { StartupReportPage } from '../features/reports/pages/StartupReportPage';
 
 type PageId = "dashboard" | "vehicles" | "vehicle-report" | "alerts" | "equipment-history" | "startup";
 
 
-const PAGES: { id: PageId; title: string; subtitle: string }[] = [
-  { id: 'dashboard', title: 'داشبورد ناوگان', subtitle: 'نمای کلی سلامت خودروها و تجهیزات متصل' },
-  { id: 'vehicles', title: 'فهرست خودروها', subtitle: 'مدیریت عضویت خودروها در گروه ناوگان Zabbix' },
-  { id: 'vehicle-report', title: 'گزارش خودروها', subtitle: 'گزارش سلامت خودروهای فعال ناوگان' },
-  { id: 'alerts', title: 'تاریخچه هشدارها', subtitle: 'سوابق هشدارها و رخدادهای ثبت‌شده' },
-  { id: 'equipment-history', title: 'تاریخچه تجهیزات', subtitle: 'گزارش وضعیت و خرابی تجهیزات در بازه زمانی' },
-  { id: 'startup', title: 'گزارش راه‌اندازی', subtitle: 'سوابق راه‌اندازی مجدد خودروها' },
-];
 
 
 
@@ -26,32 +20,6 @@ const PAGES: { id: PageId; title: string; subtitle: string }[] = [
 
 
 
-
-
-function ComingSoonPage({ page, onMenuClick }: { page: PageId; onMenuClick: () => void }) {
-  const current = PAGES.find((item) => item.id === page)!;
-
-  return (
-    <>
-    <PageHeader
-      title={current.title}
-      subtitle={current.subtitle}
-      showRefresh={false}
-      onMenuClick={onMenuClick}
-    />
-    <section className="content-panel coming-soon">
-      <div className="coming-soon__icon">
-        {page === 'alerts' ? '◉' : page === 'startup' ? '↻' : '◷'}
-      </div>
-      <span className="section-kicker">MODULE</span>
-      <div className="coming-soon__note">
-        این بخش در مرحله انتقال قابلیت‌های نسخه قبلی به کامپوننت‌های React است.
-        پس از اتصال API و انتقال منطق اصلی، در همین صفحه فعال خواهد شد.
-      </div>
-    </section>
-    </>
-  );
-}
 
 export default function App() {
   const [page, setPage] = useState<PageId>('dashboard');
@@ -187,8 +155,13 @@ export default function App() {
           ) : page === 'vehicles' ? (
             <VehiclesPage client={apiClient} onMenuClick={() => setMobileMenuOpen((open) => !open)} />
           ) : page === 'vehicle-report' ? (
-            <VehicleReportPage client={apiClient} onMenuClick={() => setMobileMenuOpen((open) => !open)} />          ) : (
-            <ComingSoonPage page={page} onMenuClick={() => setMobileMenuOpen((open) => !open)} />
+            <VehicleReportPage client={apiClient} onMenuClick={() => setMobileMenuOpen((open) => !open)} />
+          ) : page === 'alerts' ? (
+            <AlertsHistoryPage client={apiClient} onMenuClick={() => setMobileMenuOpen((open) => !open)} />
+          ) : page === 'equipment-history' ? (
+            <EquipmentHistoryPage client={apiClient} onMenuClick={() => setMobileMenuOpen((open) => !open)} />
+          ) : (
+            <StartupReportPage client={apiClient} onMenuClick={() => setMobileMenuOpen((open) => !open)} />
           )}
         </div>
 

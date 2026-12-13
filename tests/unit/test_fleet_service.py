@@ -64,11 +64,13 @@ class TestBuildFleetOverview(unittest.TestCase):
             "problem_without_data": 1,
             "unknown": 1,
             "disconnected": 1,
+            "unstable": 0,
             "status_distribution": {
                 "healthy": 2,
                 "problem": 2,
                 "unknown": 1,
                 "disconnected": 1,
+                "unstable": 0,
             },
         })
 

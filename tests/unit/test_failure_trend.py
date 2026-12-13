@@ -90,7 +90,41 @@ class FailureTrendTests(unittest.TestCase):
 
         self.assertEqual(result["problem_events"], 1)
         self.assertEqual(result["recovery_events"], 0)
+        self.assertEqual(result["open_problems"], 1)
+
+    def test_unknown_then_healthy_recovers_same_failure(self):
+        result = self.build([
+            {
+                "itemid": "104",
+                "vehicle_id": "1050",
+                "status": "problem",
+                "start": self.ts(0, 8),
+                "end": self.ts(0, 9),
+                "failure_state": "ongoing",
+            },
+            {
+                "itemid": "104",
+                "vehicle_id": "1050",
+                "status": "unknown",
+                "start": self.ts(0, 9),
+                "end": self.ts(0, 10),
+                "failure_state": "",
+            },
+            {
+                "itemid": "104",
+                "vehicle_id": "1050",
+                "status": "healthy",
+                "start": self.ts(0, 10),
+                "end": self.ts(0, 11),
+                "failure_state": "",
+            },
+        ])
+
+        self.assertEqual(result["problem_events"], 1)
+        self.assertEqual(result["recovery_events"], 1)
         self.assertEqual(result["open_problems"], 0)
+        self.assertEqual(result["long_failures"], 1)
+        self.assertEqual(result["long_recoveries"], 1)
 
     def test_counts_open_problem(self):
         result = self.build([

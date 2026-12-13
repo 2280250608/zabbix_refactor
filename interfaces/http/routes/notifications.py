@@ -46,7 +46,7 @@ STARTUP_REPORT_QUERY_FIELDS = {"vehicle_id", "from", "to"}
 MAX_STARTUP_REPORT_QUERY_SIZE = 4096
 ALERTS_HISTORY_QUERY_FIELDS = {"vehicle_id", "alert_type", "from", "to"}
 MAX_ALERTS_HISTORY_QUERY_SIZE = 4096
-REPORT_QUERY_FIELDS = {"from", "to", "vehicle_id", "equipment", "status"}
+REPORT_QUERY_FIELDS = {"from", "to", "vehicle_id", "equipment", "status", "page", "page_size"}
 MAX_REPORT_QUERY_SIZE = 4096
 MAX_BODY_SIZE = 4096
 ALLOWED_ALERT_TYPES = ("reboot", "overnight")
@@ -83,6 +83,39 @@ def create_notification_handler(
                 "success": False,
                 "reason": reason,
             })
+
+        def _get_user_identity(self):
+            raw_user_id = self.headers.get("X-Zabbix-User-ID", "").strip()
+            username = self.headers.get("X-Zabbix-Username", "").strip()
+            encoded_name = self.headers.get("X-Zabbix-User-Name", "")
+
+            if (
+                not raw_user_id.isdigit()
+                or not username
+                or len(username) > 128
+                or any(ord(char) < 32 or ord(char) == 127 for char in username)
+            ):
+                self._error(401, "invalid_user_identity")
+                return None
+
+            try:
+                full_name = unquote(
+                    encoded_name,
+                    encoding="utf-8",
+                    errors="strict",
+                )
+            except (UnicodeDecodeError, ValueError):
+                self._error(400, "invalid_user_name")
+                return None
+
+            if (
+                len(full_name) > 256
+                or any(ord(char) < 32 or ord(char) == 127 for char in full_name)
+            ):
+                self._error(400, "invalid_user_name")
+                return None
+
+            return raw_user_id, username, full_name
 
         def do_GET(self):
             parsed_url = urlsplit(self.path)
@@ -406,7 +439,14 @@ def create_notification_handler(
 
                 result = report_service.get_status_segment_report(params)
 
-            except (ValueError, TypeError):
+            except (ValueError, TypeError) as error:
+                import logging
+                logging.getLogger(__name__).exception(
+                    "Equipment report failed validation or processing: "
+                    "error_type=%s params=%r",
+                    type(error).__name__,
+                    params if "params" in locals() else None,
+                )
                 self._error(400, "invalid_report_parameters")
                 return
             except Exception as error:
@@ -437,35 +477,11 @@ def create_notification_handler(
             )
             is_vehicle_management_add = self.path == VEHICLES_PATH
 
-            raw_user_id = self.headers.get("X-Zabbix-User-ID", "").strip()
-            username = self.headers.get("X-Zabbix-Username", "").strip()
-            encoded_name = self.headers.get("X-Zabbix-User-Name", "")
-
-            if (
-                not raw_user_id.isdigit()
-                or not username
-                or len(username) > 128
-                or any(ord(char) < 32 or ord(char) == 127 for char in username)
-            ):
-                self._error(401, "invalid_user_identity")
+            identity = self._get_user_identity()
+            if identity is None:
                 return
 
-            try:
-                full_name = unquote(
-                    encoded_name,
-                    encoding="utf-8",
-                    errors="strict",
-                )
-            except (UnicodeDecodeError, ValueError):
-                self._error(400, "invalid_user_name")
-                return
-
-            if (
-                len(full_name) > 256
-                or any(ord(char) < 32 or ord(char) == 127 for char in full_name)
-            ):
-                self._error(400, "invalid_user_name")
-                return
+            raw_user_id, username, full_name = identity
 
             raw_length = self.headers.get("Content-Length")
             if raw_length is None or not raw_length.isdigit():
@@ -640,35 +656,11 @@ def create_notification_handler(
                 self._error(503, "vehicle_management_unavailable")
                 return
 
-            raw_user_id = self.headers.get("X-Zabbix-User-ID", "").strip()
-            username = self.headers.get("X-Zabbix-Username", "").strip()
-            encoded_name = self.headers.get("X-Zabbix-User-Name", "")
-
-            if (
-                not raw_user_id.isdigit()
-                or not username
-                or len(username) > 128
-                or any(ord(char) < 32 or ord(char) == 127 for char in username)
-            ):
-                self._error(401, "invalid_user_identity")
+            identity = self._get_user_identity()
+            if identity is None:
                 return
 
-            try:
-                full_name = unquote(
-                    encoded_name,
-                    encoding="utf-8",
-                    errors="strict",
-                )
-            except (UnicodeDecodeError, ValueError):
-                self._error(400, "invalid_user_name")
-                return
-
-            if (
-                len(full_name) > 256
-                or any(ord(char) < 32 or ord(char) == 127 for char in full_name)
-            ):
-                self._error(400, "invalid_user_name")
-                return
+            raw_user_id, username, full_name = identity
 
             vehicle_id = match.group(1)
 

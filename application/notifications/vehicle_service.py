@@ -21,6 +21,7 @@
 """
 
 from application.notifications.models import NotificationRequest
+import re
 from application.notifications.templates import vehicle_problems_message
 
 
@@ -34,6 +35,35 @@ class VehicleNotificationService:
 
         self.problem_service = problem_service
         self.notification_service = notification_service
+
+    @staticmethod
+    def _filter_notification_problems(problems):
+        """هنگام قطع ارتباط روتر، فقط همان مشکل را برای بله نگه می‌دارد."""
+        router_disconnect_title = (
+            "Mikrotik: Unavailable by ICMP ping"
+        )
+
+        def title_of(problem):
+            title = (
+                problem.get("name")
+                or problem.get("description")
+                or problem.get("event_name")
+                or ""
+            )
+            return re.sub(
+                r"^#\d+\s*:\s*",
+                "",
+                str(title).strip(),
+            )
+
+        disconnected = [
+            problem
+            for problem in problems
+            if isinstance(problem, dict)
+            and title_of(problem) == router_disconnect_title
+        ]
+
+        return disconnected if disconnected else problems
 
     def send_vehicle_problems(self, vehicle_id, actor=None):
         """گزارش مشکلات خودرو را آماده کرده و به سرویس ارسال تحویل می‌دهد."""
@@ -61,12 +91,18 @@ class VehicleNotificationService:
         if not isinstance(problems, list):
             raise RuntimeError("فهرست مشکلات فعال خودرو معتبر نیست.")
 
-        message = vehicle_problems_message(vehicle_id, problems)
+        notification_problems = self._filter_notification_problems(
+            problems
+        )
+        message = vehicle_problems_message(
+            vehicle_id,
+            notification_problems,
+        )
 
         request = NotificationRequest(
             vehicle_id=vehicle_id,
             message=message,
-            problem_count=len(problems),
+            problem_count=len(notification_problems),
         )
 
         return self.notification_service.send(request, actor=actor)

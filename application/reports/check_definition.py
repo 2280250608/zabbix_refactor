@@ -17,7 +17,7 @@
 CHECK_NAMES = {
     "router": {
         "Mikrotik: SNMP agent availability": "دسترس‌پذیری SNMP",
-        "Mikrotik: ICMP ping": "Ping روتر",
+        "Mikrotik: ICMP loss": "Ping روتر",
     },
     "nvr": {
         "NVR: ICMP ping": "Ping دستگاه NVR",

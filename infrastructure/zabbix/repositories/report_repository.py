@@ -36,6 +36,7 @@ class ReportRepository:
         "value_type",
         "status",
         "state",
+        "lastclock",
     ]
 
     HISTORY_FIELDS = ["itemid", "clock", "value"]
@@ -371,7 +372,87 @@ class ReportRepository:
             truncated,
         )
 
-    def get_items_history_for_range(self, items, start, end):
+    def get_latest_history_before(self, items, end, initial_window=86400):
+        """
+        آخرین رکورد مستقل هر Item پیش از end را با جست‌وجوی گروهی می‌یابد.
+        بازه جست‌وجو به‌صورت نمایی گسترش می‌یابد و Itemهای پیدا‌شده
+        از درخواست‌های بعدی حذف می‌شوند.
+        """
+        end = self._validate_timestamp(end, "end")
+
+        if (
+            isinstance(initial_window, bool)
+            or not isinstance(initial_window, int)
+            or initial_window < 1
+        ):
+            raise ValueError("initial_window must be a positive integer.")
+
+        ids_by_type = {}
+        for item in items:
+            item_id = str(item.get("itemid", "")).strip()
+            if not item_id or not item_id.isdigit():
+                continue
+
+            try:
+                history_type = int(item.get("value_type", 3))
+            except (TypeError, ValueError):
+                continue
+
+            if history_type not in (0, 3):
+                continue
+
+            if "lastclock" in item and int(item.get("lastclock") or 0) <= 0:
+                continue
+
+            ids_by_type.setdefault(history_type, []).append(item_id)
+
+        result = {}
+        truncated = False
+        for history_type, item_ids in ids_by_type.items():
+            unresolved = list(dict.fromkeys(item_ids))
+            window = initial_window
+            cursor = end - 1
+
+            while unresolved and cursor >= 0:
+                window_start = max(0, cursor - window + 1)
+
+                records, window_truncated = self.get_history_windowed(
+                    item_ids=unresolved,
+                    history_type=history_type,
+                    start=window_start,
+                    end=cursor,
+                    window_seconds=window,
+                )
+                truncated = truncated or window_truncated
+
+                latest = {}
+                for record in records:
+                    item_id = str(record["itemid"])
+                    sample = (
+                        int(record["clock"]),
+                        str(record["value"]),
+                    )
+                    current = latest.get(item_id)
+                    if current is None or sample[0] > current[0]:
+                        latest[item_id] = sample
+
+                for item_id, sample in latest.items():
+                    result[item_id] = sample
+
+                unresolved = [
+                    item_id for item_id in unresolved
+                    if item_id not in latest
+                ]
+
+                if window_start == 0:
+                    break
+
+                cursor = window_start - 1
+                window *= 2
+
+        return result, truncated
+
+    def get_items_history_for_range(self, items, start, end, baseline_window=None):
         """
         دریافت تاریخچه محدود به بازه، همراه با آخرین Baseline مستقل هر Item.
 
@@ -405,45 +486,52 @@ class ReportRepository:
         baseline_by_item = {}
         truncated = False
 
-        # Baseline مستقل برای هر Item؛ limit=1 گروهی معتبر نیست.
-        if start > 0:
-            for history_type, item_ids in ids_by_type.items():
-                for item_id in item_ids:
-                    previous = self.get_history(
-                        item_ids=[item_id],
-                        history_type=history_type,
-                        start=0,
-                        end=start - 1,
-                        sort_order="DESC",
-                        limit=1,
-                    )
-                    if previous:
-                        record = max(
-                            previous,
-                            key=lambda row: int(row["clock"]),
-                        )
-                        baseline_by_item[item_id] = (
-                            int(record["clock"]),
-                            str(record["value"]),
-                        )
+        # Baseline نامحدود با جست‌وجوی گروهی و تدریجی دریافت می‌شود.
+        if start > 0 and baseline_window is None:
+            baseline_by_item, baseline_truncated = (
+                self.get_latest_history_before(
+                    list(item_by_id.values()),
+                    end=start,
+                )
+            )
+            truncated = truncated or baseline_truncated
 
-        # تاریخچه اصلی فقط در بازه درخواستی خوانده می‌شود.
+        # در حالت Baseline محدود، Baseline و بازه اصلی در یک خواندن
+        # پیوسته دریافت می‌شوند؛ سپس در حافظه از هم تفکیک می‌شوند.
         for history_type, item_ids in ids_by_type.items():
+            history_start = start
+            if start > 0 and baseline_window is not None:
+                history_start = max(0, start - int(baseline_window))
+
             records, was_truncated = self.get_history_windowed(
                 item_ids=item_ids,
                 history_type=history_type,
-                start=start,
+                start=history_start,
                 end=end,
             )
             truncated = truncated or was_truncated
 
             for record in records:
                 item_id = str(record["itemid"])
-                if item_id in records_by_item:
-                    records_by_item[item_id].append((
-                        int(record["clock"]),
-                        str(record["value"]),
-                    ))
+                if item_id not in records_by_item:
+                    continue
+
+                clock = int(record["clock"])
+                value = str(record["value"])
+
+                if clock < start:
+                    item = item_by_id[item_id]
+                    has_valid_lastclock = (
+                        "lastclock" not in item
+                        or int(item.get("lastclock") or 0) > 0
+                    )
+                    if has_valid_lastclock:
+                        current = baseline_by_item.get(item_id)
+                        if current is None or clock > current[0]:
+                            baseline_by_item[item_id] = (clock, value)
+                    continue
+
+                records_by_item[item_id].append((clock, value))
 
         for item_id in records_by_item:
             records_by_item[item_id].sort(

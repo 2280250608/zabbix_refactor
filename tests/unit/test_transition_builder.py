@@ -301,6 +301,26 @@ class TestBuildTransitionRows(unittest.TestCase):
         self.assertEqual(rows[0]["duration_seconds"], 80)
         self.assertEqual(rows[0]["duration_kind"], "مدت سلامت")
 
+    def test_problem_unknown_healthy_closes_same_failure(self):
+        rows = self.build([
+            self.part(100, 180, "problem"),
+            self.part(180, 250, "unknown", True),
+            self.part(250, 400, "healthy"),
+        ])
+
+        self.assertEqual(len(rows), 2)
+
+        recovery = next(
+            row for row in rows
+            if (
+                row["previous_status"] == "problem"
+                and row["new_status"] == "healthy"
+            )
+        )
+        self.assertEqual(recovery["change_time"], 250)
+        self.assertEqual(recovery["duration_seconds"], 150)
+        self.assertEqual(recovery["duration_kind"], "مدت خرابی")
+
     def test_initial_failure_is_reported(self):
         rows = self.build([
             self.part(

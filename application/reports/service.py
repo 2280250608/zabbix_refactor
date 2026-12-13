@@ -87,24 +87,13 @@ class ReportService:
         baseline = {}
         events = {item_id: [] for item_id in item_ids}
 
-        # Legacy: آخرین نمونه پیش از شروع بازه، بدون محدودیت یک‌روزه.
-        for item in item_by_host.values():
-            item_id = str(item["itemid"])
-            history_type = int(item.get("value_type", 3))
-            previous = self.report_repository.get_history(
-                item_ids=[item_id],
-                history_type=history_type,
-                start=0,
-                end=start - 1,
-                sort_order="DESC",
-                limit=1,
+        # Baseline نامحدود زمانی، با جست‌وجوی گروهی و عقب‌گرد.
+        baseline, baseline_truncated = (
+            self.report_repository.get_latest_history_before(
+                list(item_by_host.values()),
+                end=start,
             )
-            if previous:
-                record = previous[0]
-                baseline[item_id] = (
-                    int(record["clock"]),
-                    str(record["value"]),
-                )
+        )
 
         by_type = {}
         for item in item_by_host.values():
@@ -112,18 +101,17 @@ class ReportService:
                 int(item.get("value_type", 3)), []
             ).append(str(item["itemid"]))
 
-        truncated = False
+        truncated = baseline_truncated
         for history_type, ids in by_type.items():
-            records = self.report_repository.get_history(
-                item_ids=ids,
-                history_type=history_type,
-                start=start,
-                end=now,
-                sort_order="ASC",
-                limit=2000000,
+            records, history_truncated = (
+                self.report_repository.get_history_windowed(
+                    item_ids=ids,
+                    history_type=history_type,
+                    start=start,
+                    end=now,
+                )
             )
-            if len(records) >= 2000000:
-                truncated = True
+            truncated = truncated or history_truncated
 
             for record in records:
                 item_id = str(record["itemid"])

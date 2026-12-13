@@ -11,10 +11,8 @@ from application.reports.interval_builder import format_time, duration_text
 
 def apply_router_dependency(selected_items, intervals_by_item):
     """
-    هنگام قطعی Ping روتر، وضعیت تجهیزات وابسته همان خودرو را نامشخص می‌کند.
-
-    بازه‌ها به شکل نیمه‌باز [start, end) هستند.
-    بازه‌های خرابی متداخل یا متصل روتر ابتدا ادغام می‌شوند.
+    وضعیت تجهیزات وابسته را در زمان ناپایداری یا قطعی روتر نامشخص می‌کند.
+    علت وابستگی حفظ می‌شود تا ناپایداری با قطعی اشتباه نشود.
     """
     outages_by_vehicle = {}
 
@@ -26,30 +24,45 @@ def apply_router_dependency(selected_items, intervals_by_item):
             continue
 
         vehicle_id = str(item.get("_vehicle_id", ""))
-
         for interval in intervals_by_item.get(str(item["itemid"]), []):
-            if interval.get("status") == "problem":
+            status = interval.get("status")
+            if status in ("problem", "unstable", "disconnected"):
                 outages_by_vehicle.setdefault(vehicle_id, []).append(
-                    (int(interval["start"]), int(interval["end"]))
+                    (int(interval["start"]), int(interval["end"]), status)
                 )
 
     for vehicle_id, outages in outages_by_vehicle.items():
-        outages.sort()
+        # ادغام بازه‌های هم‌پوشان یا متوالی روتر
+        outages.sort(key=lambda value: (value[0], value[1]))
         merged = []
 
-        for start, end in outages:
+        for start, end, status in outages:
+            normalized = "disconnected" if status == "problem" else status
+
             if merged and start <= merged[-1][1]:
+                previous_start, previous_end, previous_status = merged[-1]
+                priority = {
+                    "problem": 0,
+                    "unstable": 1,
+                    "disconnected": 2,
+                }
+                selected_status = max(
+                    (previous_status, normalized),
+                    key=lambda value: priority[value],
+                )
                 merged[-1] = (
-                    merged[-1][0],
-                    max(merged[-1][1], end),
+                    previous_start,
+                    max(previous_end, end),
+                    selected_status,
                 )
             else:
-                merged.append((start, end))
+                merged.append((start, end, normalized))
+
+        outages = merged
 
         for item in selected_items:
             if str(item.get("_vehicle_id", "")) != vehicle_id:
                 continue
-
             if item.get("_equipment") not in ("nvr", "camera", "wifi"):
                 continue
 
@@ -59,67 +72,57 @@ def apply_router_dependency(selected_items, intervals_by_item):
             for interval in intervals_by_item.get(item_id, []):
                 start = int(interval["start"])
                 end = int(interval["end"])
-                cursor = start
+                boundaries = {start, end}
 
-                for outage_start, outage_end in merged:
-                    if outage_end <= cursor or outage_start >= end:
+                for outage_start, outage_end, _ in outages:
+                    if outage_start < end and outage_end > start:
+                        boundaries.add(max(start, outage_start))
+                        boundaries.add(min(end, outage_end))
+
+                points = sorted(boundaries)
+                for left, right in zip(points, points[1:]):
+                    if right <= left:
                         continue
 
-                    mask_start = max(cursor, outage_start)
-                    mask_end = min(end, outage_end)
+                    active = [
+                        status for outage_start, outage_end, status in outages
+                        if outage_start < right and outage_end > left
+                    ]
 
-                    if cursor < mask_start:
-                        before = dict(interval)
-                        before["start"] = cursor
-                        before["end"] = mask_start
-                        before["start_text"] = format_time(cursor)
-                        before["end_text"] = format_time(mask_start)
-                        before["duration_seconds"] = mask_start - cursor
-                        before["duration_text"] = duration_text(
-                            before["duration_seconds"]
+                    part = dict(interval)
+                    part.update({
+                        "start": left,
+                        "end": right,
+                        "start_text": format_time(left),
+                        "end_text": format_time(right),
+                        "duration_seconds": right - left,
+                        "duration_text": duration_text(right - left),
+                    })
+
+                    if active:
+                        cause = (
+                            "disconnected"
+                            if "disconnected" in active
+                            else "unstable"
                         )
-                        adjusted.append(before)
-
-                    if mask_start < mask_end:
-                        masked = dict(interval)
-                        masked.update({
-                            "start": mask_start,
-                            "end": mask_end,
-                            "start_text": format_time(mask_start),
-                            "end_text": format_time(mask_end),
+                        part.update({
                             "status": "unknown",
                             "status_label": "نامشخص",
                             "estimated": True,
                             "start_estimated": True,
                             "router_dependency": True,
+                            "router_dependency_status": cause,
+                            "router_dependency_reason": (
+                                "router_disconnected"
+                                if cause == "disconnected"
+                                else "router_unstable"
+                            ),
                             "failure_state": "",
                             "failure_state_label": "-",
                         })
-                        masked["duration_seconds"] = mask_end - mask_start
-                        masked["duration_text"] = duration_text(
-                            masked["duration_seconds"]
-                        )
-                        adjusted.append(masked)
 
-                    cursor = mask_end
-                    if cursor >= end:
-                        break
+                    adjusted.append(part)
 
-                if cursor < end:
-                    after = dict(interval)
-                    after["start"] = cursor
-                    after["end"] = end
-                    after["start_text"] = format_time(cursor)
-                    after["end_text"] = format_time(end)
-                    after["duration_seconds"] = end - cursor
-                    after["duration_text"] = duration_text(
-                        after["duration_seconds"]
-                    )
-                    adjusted.append(after)
-
-            adjusted.sort(key=lambda part: (part["start"], part["end"]))
-
-            # خرابی اولیه‌ای که در زمان قطعی روتر رخ داده قابل تأیید نیست.
             initial_failure_times = [
                 int(part["initial_failure_time"])
                 for part in intervals_by_item.get(item_id, [])
@@ -129,13 +132,11 @@ def apply_router_dependency(selected_items, intervals_by_item):
                 )
             ]
 
-            masked_initial_failure = any(
+            if any(
                 outage_start <= failure_time < outage_end
                 for failure_time in initial_failure_times
-                for outage_start, outage_end in merged
-            )
-
-            if masked_initial_failure:
+                for outage_start, outage_end, _ in outages
+            ):
                 for part in adjusted:
                     part.pop("initial_failure", None)
                     part.pop("initial_failure_time", None)
@@ -149,6 +150,9 @@ def transition_status_label(status):
         "healthy": "سالم",
         "problem": "دارای مشکل",
         "unknown": "نامشخص",
+        "unstable": "ناپایدار",
+        "disconnected": "قطع ارتباط",
+        "monitoring_error": "خطای پایش",
     }.get(status, "نامشخص")
 
 
@@ -204,6 +208,18 @@ def equipment_issue_text(interval):
             "وضعیت {} مشخص نیست؛ داده کافی برای بررسی دریافت نشده است."
             .format(check or equipment)
         )
+
+    if status == "monitoring_error":
+        return (
+            "داده معتبر برای پایش {} دریافت نشده است؛ "
+            "این وضعیت به معنی قطعی شبکه نیست."
+        ).format(check or equipment)
+
+    if status == "unstable":
+        return "ارتباط شبکه روتر ناپایدار بوده است."
+
+    if status == "disconnected":
+        return "ارتباط شبکه روتر قطع بوده است."
 
     descriptions = {
         "Ping روتر": "روتر به درخواست‌های شبکه پاسخ نداده است.",
@@ -409,10 +425,14 @@ def build_transition_rows(
                 continue
 
             # مدت فقط از بازه قطعی قبلی محاسبه می‌شود.
-            duration = max(
-                0,
-                int(previous["end"]) - int(previous["start"]),
-            )
+            if old_status == "problem" and new_status == "healthy":
+                # unknown رخداد را نمی‌بندد؛ مدت تا بازیابی معتبر ادامه دارد.
+                duration = max(0, changed_at - int(previous["start"]))
+            else:
+                duration = max(
+                    0,
+                    int(previous["end"]) - int(previous["start"]),
+                )
 
             problem_detail = dict(
                 current if new_status == "problem" else previous

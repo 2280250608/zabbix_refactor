@@ -103,6 +103,10 @@ def build_failure_trend(report, now):
             row_end = int(row.get("end") or 0)
 
             if status == "unknown":
+                if current_event is not None:
+                    current_event["last_observed_end"] = max(
+                        current_event["last_observed_end"], row_end
+                    )
                 continue
 
             if status == "problem":
@@ -110,6 +114,7 @@ def build_failure_trend(report, now):
                     current_event = {
                         "start": row_start,
                         "last_problem_end": row_end,
+                        "last_observed_end": row_end,
                         "problem_seconds": 0,
                         "recovered": False,
                         "recovery_time": None,
@@ -122,6 +127,9 @@ def build_failure_trend(report, now):
                     0, row_end - row_start
                 )
                 current_event["last_problem_end"] = row_end
+                current_event["last_observed_end"] = max(
+                    current_event["last_observed_end"], row_end
+                )
 
             elif status == "healthy" and current_event is not None:
                 current_event["recovered"] = True
@@ -139,7 +147,7 @@ def build_failure_trend(report, now):
             event_end = int(
                 event["recovery_time"]
                 if event["recovered"]
-                else event["last_problem_end"]
+                else event["last_observed_end"]
             )
 
             start_date = datetime.fromtimestamp(event_start).date().isoformat()
@@ -184,9 +192,9 @@ def build_failure_trend(report, now):
 
             if (
                 not event["recovered"]
-                and last_row.get("status") == "problem"
-                and last_row.get("failure_state") == "ongoing"
-                and int(last_row.get("start") or 0) >= event_start
+                and event is item_events[-1]
+                and last_row.get("status") in ("problem", "unknown")
+                and int(last_row.get("end") or 0) >= event_start
             ):
                 open_problems += 1
 

@@ -12,6 +12,7 @@ import urllib.request
 
 from infrastructure.configuration.loader import load_config as _load_config
 from infrastructure.zabbix.auth import get_token
+from infrastructure.zabbix.request_metrics import track_api_call
 from infrastructure.zabbix.exceptions import (
     ZabbixAPIError,
     ZabbixAuthenticationError,
@@ -37,6 +38,7 @@ class ZabbixClient:
             self._token = get_token(self.config)
         return self._token
 
+    @track_api_call
     def api_call(self, method, params):
         if not isinstance(method, str) or not method:
             raise ValueError("Zabbix API method must be a non-empty string.")

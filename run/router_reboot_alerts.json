@@ -73,12 +73,12 @@
           "active": false
         }
       },
-      "last_boot_timestamp": 1797044004,
+      "last_boot_timestamp": 1797128142,
       "last_overnight_alert_boot": null,
       "last_reboot_alert_boot": 1795316998,
-      "last_sample_clock": 1797064236,
+      "last_sample_clock": 1797168457,
       "last_sample_itemid": "48238",
-      "last_sample_uptime": 20232,
+      "last_sample_uptime": 40315,
       "pending_alerts": {
         "reboot": {
           "boot_timestamp": 1795598697,

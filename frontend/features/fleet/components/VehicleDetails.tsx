@@ -11,22 +11,7 @@ interface DetailsContextValue {
 
 const DetailsContext = createContext<DetailsContextValue | null>(null);
 
-function statusClass(value: unknown): string {
-  return ['healthy', 'problem', 'unknown', 'disconnected', 'unstable'].includes(String(value))
-    ? String(value)
-    : 'unknown';
-}
-
-function statusLabel(value: unknown): string {
-  const labels: Record<string, string> = {
-    healthy: 'سالم',
-    problem: 'دارای مشکل',
-    unknown: 'بدون داده',
-    disconnected: 'قطع ارتباط',
-    unstable: 'پینگ ناپایدار',
-  };
-  return labels[statusClass(value)];
-}
+import { normalizeStatus, statusLabel } from '../../../shared/utils/status';
 
 
 
@@ -45,7 +30,7 @@ function formatDate(value: unknown): string {
 }
 
 function StatusPill({ value }: { value?: unknown }) {
-  const status = statusClass(value);
+  const status = normalizeStatus(value);
   return (
     <span className={`status-pill ${status}`}>
       <span className="status-dot" />
@@ -55,7 +40,7 @@ function StatusPill({ value }: { value?: unknown }) {
 }
 
 function CheckRow({ title, item }: { title: string; item?: EquipmentCheck }) {
-  const status = statusClass(item?.status);
+  const status = normalizeStatus(item?.status);
   const valueText = item?.value === undefined
     ? ''
     : ` · مقدار: ${String(item.value)}`;
@@ -242,7 +227,7 @@ export function VehicleDetailsProvider({ children, client }: { children: ReactNo
   );
 
   const health = details?.health || selected?.health;
-  const healthStatus = statusClass(health?.status);
+  const healthStatus = normalizeStatus(health?.status);
   const equipment = details?.equipment || {};
 
   let noticeClass = 'success';

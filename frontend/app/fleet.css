@@ -2324,50 +2324,6 @@ select:focus-visible {
   font-size: 11px;
 }
 
-.vehicle-table-wrap {
-  width: 100%;
-  overflow-x: auto;
-  border: 1px solid var(--border-soft);
-  border-radius: 11px;
-}
-
-.vehicle-table {
-  width: 100%;
-  min-width: 620px;
-  border-collapse: collapse;
-  text-align: right;
-}
-
-.vehicle-report-table {
-  min-width: 850px;
-}
-
-.vehicle-table th {
-  padding: 13px 14px;
-  border-bottom: 1px solid var(--border);
-  background: rgba(17, 31, 49, .96);
-  color: #a9bad0;
-  font-size: 10px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.vehicle-table td {
-  padding: 13px 14px;
-  border-bottom: 1px solid rgba(43, 62, 86, .55);
-  color: #d3deeb;
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.vehicle-table tbody tr:last-child td {
-  border-bottom: 0;
-}
-
-.vehicle-table tbody tr:hover {
-  background: rgba(55, 91, 130, .12);
-}
-
 .vehicle-table__id {
   color: #8fc4f5 !important;
   font-variant-numeric: tabular-nums;
@@ -2456,14 +2412,6 @@ select:focus-visible {
   .vehicle-management-add > .button {
     width: 100%;
   }
-}
-
-
-/* Excel-style filters for vehicle management grid */
-.vehicle-table__filter-heading {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
 }
 
 

@@ -2,6 +2,7 @@ import type { Vehicle } from '../../../shared/types/fleet';
 import type { ApiClient } from '../../../shared/types/api-client';
 import { FleetStatusBadge } from './FleetStatusBadge';
 import { MessengerSend } from './MessengerSend';
+import { isPingUnstable } from '../../../shared/utils/status';
 
 interface VehicleCardProps {
   vehicle: Vehicle;
@@ -21,8 +22,7 @@ export function VehicleCard({
   showMessenger = false,
 }: VehicleCardProps) {
   const noData = vehicleHasNoSnmpData(vehicle);
-  const networkUnstable =
-    vehicle.equipment.router?.checks?.ping?.status === 'unstable';
+  const networkUnstable = isPingUnstable(vehicle);
 
   return (
     <article className="attention-row">
@@ -49,7 +49,7 @@ export function VehicleCard({
           </span>
           {networkUnstable && (
             <span className="attention-row__data-badge attention-row__data-badge--unstable">
-              ارتباط شبکه ناپایدار
+              پینگ ناپایدار
             </span>
           )}
         </div>

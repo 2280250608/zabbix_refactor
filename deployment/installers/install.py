@@ -146,6 +146,21 @@ def main():
                 shutil.copytree(TARGET, backup_path, symlinks=True)
                 print(f"BACKUP: {backup_path}")
 
+            legacy_assets = TARGET / "assets"
+
+            if legacy_assets.is_symlink():
+                raise RuntimeError(
+                    f"Refusing to remove legacy assets symlink: {legacy_assets}"
+                )
+
+            if legacy_assets.exists():
+                if not legacy_assets.is_dir():
+                    raise RuntimeError(
+                        f"Legacy assets path is not a directory: {legacy_assets}"
+                    )
+                shutil.rmtree(legacy_assets)
+                print(f"REMOVED LEGACY ASSETS: {legacy_assets}")
+
             copy_overlay(files, TARGET)
             print(f"INSTALLED: {TARGET}")
             print("NOTE: Existing files not present in source were preserved.")

@@ -1,6 +1,6 @@
 import './DataGrid.css';
-import { useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import { Children, cloneElement, isValidElement, useEffect, useId, useRef, useState } from 'react';
+import type { FormEvent, ReactElement, ReactNode } from 'react';
 
 interface DataGridBaseProps {
   children: ReactNode;
@@ -25,9 +25,35 @@ export interface DataGridPaginationProps {
   minRowHeight?: number;
   previousLabel?: string;
   nextLabel?: string;
+  goToPageLabel?: string;
   pageLabel?: string;
   ofLabel?: string;
   showingLabel?: string;
+}
+
+
+function getVisiblePages(
+  currentPage: number,
+  totalPages: number
+): Array<number | 'ellipsis'> {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, index) => index + 1);
+  }
+
+  const pages: Array<number | 'ellipsis'> = [1];
+  const start = Math.max(2, currentPage - 2);
+  const end = Math.min(totalPages - 1, currentPage + 2);
+
+  if (start > 2) pages.push('ellipsis');
+
+  for (let page = start; page <= end; page += 1) {
+    pages.push(page);
+  }
+
+  if (end < totalPages - 1) pages.push('ellipsis');
+
+  pages.push(totalPages);
+  return pages;
 }
 
 export type DataGridProps = DataGridBaseProps & (
@@ -40,6 +66,57 @@ export type DataGridProps = DataGridBaseProps & (
       pagination: DataGridPaginationProps;
     }
 );
+
+
+function withRowNumbers(children: ReactNode, startIndex: number): ReactNode {
+  let rowIndex = startIndex;
+
+  return Children.map(children, (child) => {
+    if (!isValidElement(child) || child.type !== 'table') return child;
+
+    const table = child as ReactElement<{ children?: ReactNode }>;
+    const sections = Children.map(table.props.children, (section) => {
+      if (!isValidElement(section)) return section;
+
+      const sectionElement = section as ReactElement<{ children?: ReactNode }>;
+
+      if (sectionElement.type === 'thead') {
+        let headerAdded = false;
+        const rows = Children.map(sectionElement.props.children, (row) => {
+          if (!isValidElement(row) || row.type !== 'tr' || headerAdded) return row;
+          headerAdded = true;
+          const rowElement = row as ReactElement<{ children?: ReactNode }>;
+          return cloneElement(rowElement, {
+            children: [
+              <th key="data-grid-row-number" className="data-grid__row-number" scope="col">ردیف</th>,
+              ...Children.toArray(rowElement.props.children),
+            ],
+          });
+        });
+        return cloneElement(sectionElement, { children: rows });
+      }
+
+      if (sectionElement.type === 'tbody') {
+        const rows = Children.map(sectionElement.props.children, (row) => {
+          if (!isValidElement(row) || row.type !== 'tr') return row;
+          const rowElement = row as ReactElement<{ children?: ReactNode }>;
+          rowIndex += 1;
+          return cloneElement(rowElement, {
+            children: [
+              <td key="data-grid-row-number" className="data-grid__row-number" dir="ltr">{rowIndex.toLocaleString('fa-IR')}</td>,
+              ...Children.toArray(rowElement.props.children),
+            ],
+          });
+        });
+        return cloneElement(sectionElement, { children: rows });
+      }
+
+      return section;
+    });
+
+    return cloneElement(table, { children: sections });
+  });
+}
 
 export function DataGrid(props: DataGridProps) {
   const {
@@ -59,6 +136,8 @@ export function DataGrid(props: DataGridProps) {
   >(pagination?.onPageSizeChange);
 
   const [measuredPageSize, setMeasuredPageSize] = useState(0);
+  const [pageInput, setPageInput] = useState('1');
+  const pageInputId = useId();
 
   onPageSizeChangeRef.current = pagination?.onPageSizeChange;
 
@@ -158,6 +237,22 @@ export function DataGrid(props: DataGridProps) {
     : (safePage - 1) * safePageSize + 1;
 
   const lastItem = Math.min(safePage * safePageSize, totalItems);
+  const visiblePages = getVisiblePages(safePage, totalPages);
+
+  useEffect(() => {
+    setPageInput(String(safePage));
+  }, [safePage]);
+
+  const handlePageInputSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    const requestedPage = Number(pageInput);
+    if (!Number.isFinite(requestedPage)) return;
+
+    pagination?.onPageChange(
+      Math.min(totalPages, Math.max(1, Math.trunc(requestedPage)))
+    );
+  };
 
   return (
     <section
@@ -180,7 +275,10 @@ export function DataGrid(props: DataGridProps) {
         ref={contentRef}
         className="data-grid__content"
       >
-        {children}
+        {withRowNumbers(
+          children,
+          mode === 'pagination' ? (safePage - 1) * safePageSize : 0
+        )}
       </div>
 
       {mode === 'pagination' && pagination && (
@@ -195,23 +293,41 @@ export function DataGrid(props: DataGridProps) {
           </div>
 
           <div className="data-grid__navigation">
+
             <button
               type="button"
               className="data-grid__page-button"
-              disabled={safePage <= 1}
+              disabled={safePage <= 1 || totalItems === 0}
               onClick={() => pagination.onPageChange(safePage - 1)}
             >
-              {pagination.previousLabel ?? 'Previous'}
+              {pagination.previousLabel ?? 'قبلی'}
             </button>
 
-            <span className="data-grid__page-indicator">
-              {pagination.pageLabel ?? 'Page'}{' '}
-              <strong>{safePage.toLocaleString()}</strong>
-              {' '}
-              {pagination.ofLabel ?? 'of'}
-              {' '}
-              <strong>{totalPages.toLocaleString()}</strong>
-            </span>
+            <nav className="data-grid__page-list" aria-label="صفحه‌بندی">
+              {visiblePages.map((item, index) =>
+                item === 'ellipsis' ? (
+                  <span
+                    key={`ellipsis-${index}`}
+                    className="data-grid__page-ellipsis"
+                    aria-hidden="true"
+                  >
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={item}
+                    type="button"
+                    className={`data-grid__page-button data-grid__page-number${item === safePage ? ' is-active' : ''}`}
+                    aria-label={`${pagination.pageLabel ?? 'صفحه'} ${item.toLocaleString('fa-IR')}`}
+                    aria-current={item === safePage ? 'page' : undefined}
+                    disabled={item === safePage}
+                    onClick={() => pagination.onPageChange(item)}
+                  >
+                    {item.toLocaleString('fa-IR')}
+                  </button>
+                )
+              )}
+            </nav>
 
             <button
               type="button"
@@ -219,8 +335,37 @@ export function DataGrid(props: DataGridProps) {
               disabled={safePage >= totalPages || totalItems === 0}
               onClick={() => pagination.onPageChange(safePage + 1)}
             >
-              {pagination.nextLabel ?? 'Next'}
+              {pagination.nextLabel ?? 'بعدی'}
             </button>
+
+
+            <form
+              className="data-grid__jump-form"
+              onSubmit={handlePageInputSubmit}
+            >
+              <label htmlFor={pageInputId}>
+                {pagination.goToPageLabel ?? 'رفتن به صفحه'}
+              </label>
+              <input
+                id={pageInputId}
+                type="number"
+                min={1}
+                max={totalPages}
+                step={1}
+                inputMode="numeric"
+                dir="ltr"
+                value={pageInput}
+                onChange={(event) => setPageInput(event.target.value)}
+                aria-label={pagination.goToPageLabel ?? 'شماره صفحه'}
+              />
+              <button
+                type="submit"
+                className="data-grid__page-button"
+                disabled={totalItems === 0 || !pageInput.trim()}
+              >
+                برو
+              </button>
+            </form>
           </div>
         </footer>
       )}

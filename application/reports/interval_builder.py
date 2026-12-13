@@ -35,6 +35,13 @@ def item_status(value, equipment):
     return "healthy" if number == 1 else "problem"
 
 
+def resolve_item_status(value, equipment, status_resolver=None):
+    """تبدیل مقدار History به وضعیت؛ امکان تزریق تفسیر اختصاصی."""
+    if status_resolver is not None:
+        return status_resolver(value)
+    return item_status(value, equipment)
+
+
 def duration_text(seconds):
     """تبدیل مدت‌زمان به متن فارسی."""
     seconds = max(0, int(seconds))
@@ -51,6 +58,16 @@ def duration_text(seconds):
         parts.append("{} دقیقه".format(minutes))
 
     return " و ".join(parts)
+
+
+
+def _next_confirmed_status(segments, index):
+    """وضعیت معتبر بعدی را پیدا می‌کند؛ unknown پایان رخداد نیست."""
+    for segment in segments[index + 1:]:
+        status = segment["status"]
+        if status != "unknown":
+            return status
+    return None
 
 
 def build_intervals(item, equipment, label, start, end, baseline, records):
@@ -156,17 +173,14 @@ def build_intervals(item, equipment, label, start, end, baseline, records):
     rows = []
     for index, segment in enumerate(segments):
         status = segment["status"]
-        next_status = (
-            segments[index + 1]["status"]
-            if index + 1 < len(segments) else None
-        )
+        next_status = _next_confirmed_status(segments, index)
 
         if status != "problem":
             failure_state = ""
         elif next_status == "healthy":
             failure_state = "recovered"
-        elif next_status == "unknown":
-            failure_state = "data_lost"
+        elif next_status in (None, "problem"):
+            failure_state = "ongoing"
         elif (
             segment["end"] == end
             and previous_clock is not None
@@ -219,13 +233,14 @@ def build_intervals(item, equipment, label, start, end, baseline, records):
 
 
 def build_first_record_intervals(
-    item, equipment, label, now, records, confirm_samples=1
+    item, equipment, label, now, records, confirm_samples=1,
+    status_resolver=None,
 ):
     """
     ساخت بازه‌ها از اولین نمونه واقعی؛ بدون ساخت وضعیت پیش از آن.
 
-    برای Ping، تغییر وضعیت پس از سه نمونه متوالی تأیید می‌شود.
-    فاصله بیش از REPORT_TIMEOUT وضعیت تجهیز را نامشخص می‌کند.
+    تعداد نمونه تأییدپذیر است؛ برای هر چرخه می‌توان یک نمونه تعیین کرد.
+    status_resolver امکان تفسیر اختصاصی داده را فراهم می‌کند.
     """
     item_id = str(item["itemid"])
     samples = sorted(
@@ -266,9 +281,9 @@ def build_first_record_intervals(
                         segment_start, valid_end, current_status
                     )
                 else:
-                    append_segment(unknown_start, valid_end, "unknown")
+                    append_segment(unknown_start, valid_end, resolve_item_status(None, equipment, status_resolver))
 
-                append_segment(valid_end, clock, "unknown")
+                append_segment(valid_end, clock, resolve_item_status(None, equipment, status_resolver))
 
                 current_status = None
                 segment_start = None
@@ -277,23 +292,16 @@ def build_first_record_intervals(
                 candidate_count = 0
                 unknown_start = clock
 
-        try:
-            number = float(value)
-        except (TypeError, ValueError):
+        new_status = resolve_item_status(
+            value, equipment, status_resolver
+        )
+
+        if new_status == "unknown":
             candidate_status = None
             candidate_start = None
             candidate_count = 0
             previous_clock = clock
             continue
-
-        if number not in (0.0, 1.0):
-            candidate_status = None
-            candidate_start = None
-            candidate_count = 0
-            previous_clock = clock
-            continue
-
-        new_status = "healthy" if number == 1.0 else "problem"
 
         if current_status is None:
             if candidate_status == new_status:
@@ -344,26 +352,23 @@ def build_first_record_intervals(
     if current_status is not None:
         append_segment(segment_start, final_end, current_status)
     else:
-        append_segment(unknown_start, final_end, "unknown")
+        append_segment(unknown_start, final_end, resolve_item_status(None, equipment, status_resolver))
 
     if int(now) > valid_end:
-        append_segment(valid_end, int(now), "unknown")
+        append_segment(valid_end, int(now), resolve_item_status(None, equipment, status_resolver))
 
     rows = []
 
     for index, segment in enumerate(segments):
         status = segment["status"]
-        next_status = (
-            segments[index + 1]["status"]
-            if index + 1 < len(segments) else None
-        )
+        next_status = _next_confirmed_status(segments, index)
 
         if status != "problem":
             failure_state = ""
         elif next_status == "healthy":
             failure_state = "recovered"
-        elif next_status == "problem":
-            failure_state = "data_lost"
+        elif next_status in (None, "problem"):
+            failure_state = "ongoing"
         elif (
             segment["end"] == int(now)
             and int(now) <= valid_end
@@ -395,6 +400,9 @@ def build_first_record_intervals(
                 "healthy": "سالم",
                 "problem": "دارای مشکل",
                 "unknown": "نامشخص",
+                "unstable": "ناپایدار",
+                "disconnected": "قطع ارتباط",
+                "monitoring_error": "خطای پایش",
             }[status],
             "start": segment["start"],
             "end": segment["end"],
@@ -421,7 +429,7 @@ def build_first_record_intervals(
 
 def build_range_intervals(
     item, equipment, label, start, end, baseline, records,
-    confirm_samples=1,
+    confirm_samples=1, status_resolver=None,
 ):
     """
     ساخت بازه‌های محدود به یک محدوده زمانی با Baseline مستقل.
@@ -454,8 +462,13 @@ def build_range_intervals(
     if previous:
         baseline_clock = int(previous[0])
         if 0 <= start - baseline_clock <= REPORT_TIMEOUT:
-            candidate = item_status(previous[1], equipment)
-            if candidate in ("healthy", "problem"):
+            candidate = resolve_item_status(
+                previous[1], equipment, status_resolver
+            )
+            if candidate in (
+                "healthy", "problem", "unstable",
+                "disconnected", "monitoring_error",
+            ):
                 baseline_status = candidate
                 previous_clock = baseline_clock
 
@@ -486,7 +499,7 @@ def build_range_intervals(
 
                 append_segment(
                     valid_end,
-                    current_status or "unknown",
+                    current_status or resolve_item_status(None, equipment, status_resolver),
                     carried_active and current_status == "problem",
                 )
 
@@ -494,7 +507,7 @@ def build_range_intervals(
                     gap_end = min(clock, end)
                     if gap_end > valid_end:
                         segment_start = valid_end
-                        append_segment(gap_end, "unknown")
+                        append_segment(gap_end, resolve_item_status(None, equipment, status_resolver))
 
                 current_status = None
                 segment_start = clock
@@ -503,7 +516,7 @@ def build_range_intervals(
                 candidate_start = None
                 candidate_count = 0
 
-        new_status = item_status(value, equipment)
+        new_status = resolve_item_status(value, equipment, status_resolver)
 
         if new_status == "unknown":
             candidate_status = None
@@ -521,7 +534,13 @@ def build_range_intervals(
                 candidate_count = 1
 
             if candidate_count >= confirm_samples:
-                append_segment(candidate_start, "unknown")
+                # پیش از اولین نمونه تأییدشده، بدون Baseline بازه مصنوعی نساز.
+                # بازه‌های unknown بعدی ناشی از شکاف داده همچنان حفظ می‌شوند.
+                if baseline_status is None and not segments:
+                    segment_start = candidate_start
+                else:
+                    append_segment(candidate_start, "unknown")
+
                 current_status = new_status
                 segment_start = candidate_start
                 carried_active = False
@@ -564,29 +583,26 @@ def build_range_intervals(
 
     append_segment(
         valid_end,
-        current_status or "unknown",
+        current_status or resolve_item_status(None, equipment, status_resolver),
         carried_active and current_status == "problem",
     )
 
     if valid_end < end:
         segment_start = valid_end
-        append_segment(end, "unknown")
+        append_segment(end, resolve_item_status(None, equipment, status_resolver))
 
     rows = []
 
     for index, segment in enumerate(segments):
         status = segment["status"]
-        next_status = (
-            segments[index + 1]["status"]
-            if index + 1 < len(segments) else None
-        )
+        next_status = _next_confirmed_status(segments, index)
 
         if status != "problem":
             failure_state = ""
         elif next_status == "healthy":
             failure_state = "recovered"
-        elif next_status == "problem":
-            failure_state = "data_lost"
+        elif next_status in (None, "problem"):
+            failure_state = "ongoing"
         elif segment["end"] == now and previous_clock is not None and (
             now - previous_clock <= REPORT_TIMEOUT
         ):
@@ -619,6 +635,9 @@ def build_range_intervals(
                 "healthy": "سالم",
                 "problem": "دارای مشکل",
                 "unknown": "نامشخص",
+                "unstable": "ناپایدار",
+                "disconnected": "قطع ارتباط",
+                "monitoring_error": "خطای پایش",
             }[status],
             "start": segment["start"],
             "end": segment["end"],
