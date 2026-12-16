@@ -23,6 +23,8 @@ export function VehicleCard({
 }: VehicleCardProps) {
   const noData = vehicleHasNoSnmpData(vehicle);
   const networkUnstable = isPingUnstable(vehicle);
+  const severeNetworkUnstable =
+    vehicle.equipment.router?.severe_network_instability?.severe === true;
 
   return (
     <article className="attention-row">
@@ -45,9 +47,14 @@ export function VehicleCard({
                 : 'attention-row__data-badge--available'
             }`}
           >
-            {noData ? 'بدون داده' : 'با داده'}
+            {noData ? 'SNMP: بدون داده' : 'SNMP: با داده'}
           </span>
-          {networkUnstable && (
+          {severeNetworkUnstable && (
+            <span className="attention-row__data-badge attention-row__data-badge--severe">
+              ناپایداری شدید شبکه
+            </span>
+          )}
+          {networkUnstable && !severeNetworkUnstable && vehicle.health.status !== 'unstable' && (
             <span className="attention-row__data-badge attention-row__data-badge--unstable">
               پینگ ناپایدار
             </span>

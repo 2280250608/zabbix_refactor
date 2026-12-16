@@ -11,7 +11,7 @@ from application.health.evaluators.base import (
 
 
 class WiFiEvaluator:
-    def evaluate(self, items, router_config, default_timeout, severity):
+    def evaluate(self, items, router_config, default_timeout, severity, now=None):
         config = router_config.get("wifi", {})
         if not config.get("enabled", False):
             return {
@@ -26,7 +26,7 @@ class WiFiEvaluator:
         affects = bool(config.get("interface_status_affects_health", True))
         problems = []
 
-        if not is_data_fresh(item, timeout):
+        if not is_data_fresh(item, timeout, now):
             return {
                 "status": "unknown",
                 "affects_health": affects,

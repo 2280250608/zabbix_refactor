@@ -53,6 +53,33 @@ class ReportRepositoryTests(unittest.TestCase):
                 ["10"], 1, 100, 200
             )
 
+    def test_get_history_supports_descending_order(self):
+        client = FakeClient([
+            ("history.get", [
+                {"itemid": "10", "clock": "200", "value": "1"},
+                {"itemid": "10", "clock": "100", "value": "0"},
+            ])
+        ])
+        repository = ReportRepository(client=client)
+
+        result = repository.get_history(
+            ["10"], 3, 100, 200, sort_order="DESC"
+        )
+
+        self.assertEqual(
+            [int(row["clock"]) for row in result],
+            [200, 100],
+        )
+        self.assertEqual(client.calls[0][1]["sortorder"], "DESC")
+
+    def test_get_history_defaults_to_ascending_order(self):
+        client = FakeClient([("history.get", [])])
+        repository = ReportRepository(client=client)
+
+        repository.get_history(["10"], 3, 100, 200)
+
+        self.assertEqual(client.calls[0][1]["sortorder"], "ASC")
+
     def test_get_items_history_preserves_baseline_and_samples(self):
         client = FakeClient([
             ("history.get", [
@@ -210,6 +237,139 @@ class ReportRepositoryTests(unittest.TestCase):
         self.assertEqual(client.calls[0][1]["time_till"], 999)
         self.assertEqual(client.calls[1][1]["time_from"], 1000)
 
+    def test_recent_baselines_respect_180_second_boundary_and_lastclock(self):
+        client = FakeClient([
+            ("history.get", [
+                {"itemid": "10", "clock": "819", "value": "0"},
+                {"itemid": "10", "clock": "820", "value": "1"},
+                {"itemid": "10", "clock": "950", "value": "0"},
+                {"itemid": "11", "clock": "990", "value": "1"},
+            ]),
+        ])
+        repository = ReportRepository(client=client)
+
+        baseline, truncated = repository.get_recent_baselines([
+            {"itemid": "10", "value_type": "3", "lastclock": "990"},
+            {"itemid": "11", "value_type": "3", "lastclock": "0"},
+        ], start=1000)
+
+        self.assertEqual(baseline, {"10": (950, "0")})
+        self.assertFalse(truncated)
+        self.assertEqual(len(client.calls), 1)
+        self.assertEqual(client.calls[0][1]["time_from"], 820)
+        self.assertEqual(client.calls[0][1]["time_till"], 999)
+        self.assertEqual(client.calls[0][1]["itemids"], ["10"])
+
+    def test_recent_baselines_groups_history_types(self):
+        client = FakeClient([
+            ("history.get", [
+                {"itemid": "10", "clock": "990", "value": "1"},
+            ]),
+            ("history.get", [
+                {"itemid": "11", "clock": "995", "value": "0"},
+            ]),
+        ])
+        repository = ReportRepository(client=client)
+
+        baseline, truncated = repository.get_recent_baselines([
+            {"itemid": "10", "value_type": "0"},
+            {"itemid": "11", "value_type": "3"},
+        ], start=1000)
+
+        self.assertEqual(baseline, {
+            "10": (990, "1"),
+            "11": (995, "0"),
+        })
+        self.assertFalse(truncated)
+        self.assertEqual(len(client.calls), 2)
+
+
+    def test_history_chunks_split_saturated_window_in_time_order(self):
+        client = FakeClient([
+            ("history.get", [
+                {"itemid": "10", "clock": "100", "value": "0"},
+                {"itemid": "10", "clock": "101", "value": "1"},
+            ]),
+            ("history.get", [
+                {"itemid": "10", "clock": "100", "value": "0"},
+            ]),
+            ("history.get", [
+                {"itemid": "10", "clock": "101", "value": "1"},
+            ]),
+        ])
+        repository = ReportRepository(client=client)
+
+        chunks = list(repository.iter_history_chunks(
+            ["10"], 3, 100, 101, window_seconds=2, limit=2
+        ))
+
+        self.assertEqual(
+            [(chunk["start"], chunk["end"]) for chunk in chunks],
+            [(100, 100), (101, 101)],
+        )
+        self.assertEqual(
+            [
+                (row["itemid"], row["clock"], row["value"])
+                for chunk in chunks
+                for row in chunk["records"]
+            ],
+            [("10", 100, "0"), ("10", 101, "1")],
+        )
+        self.assertFalse(any(chunk["truncated"] for chunk in chunks))
+        self.assertEqual(len(client.calls), 3)
+
+    def test_history_chunks_merge_batches_before_yielding(self):
+        item_ids = [str(i) for i in range(1, 27)]
+        client = FakeClient([
+            ("history.get", [
+                {"itemid": "1", "clock": "101", "value": "1"},
+            ]),
+            ("history.get", [
+                {"itemid": "26", "clock": "100", "value": "0"},
+            ]),
+        ])
+        repository = ReportRepository(client=client)
+
+        chunks = list(repository.iter_history_chunks(
+            item_ids, 3, 100, 101, window_seconds=2, limit=100
+        ))
+
+        self.assertEqual(len(chunks), 1)
+        self.assertEqual(
+            [
+                (row["itemid"], row["clock"])
+                for row in chunks[0]["records"]
+            ],
+            [("26", 100), ("1", 101)],
+        )
+        self.assertFalse(chunks[0]["truncated"])
+        self.assertEqual(len(client.calls), 2)
+
+    def test_history_chunks_mark_saturated_single_second(self):
+        client = FakeClient([
+            ("history.get", [
+                {"itemid": "10", "clock": "100", "value": "0"},
+                {"itemid": "10", "clock": "100", "value": "1"},
+            ]),
+        ])
+        repository = ReportRepository(client=client)
+
+        chunks = list(repository.iter_history_chunks(
+            ["10"], 3, 100, 100, limit=2
+        ))
+
+        self.assertEqual(len(chunks), 1)
+        self.assertTrue(chunks[0]["truncated"])
+        self.assertEqual(len(chunks[0]["records"]), 2)
+
+    def test_history_chunks_reject_invalid_window(self):
+        repository = ReportRepository(client=FakeClient())
+
+        with self.assertRaises(ValueError):
+            list(repository.iter_history_chunks(
+                ["10"], 3, 100, 200, window_seconds=0
+            ))
+
     def test_windowed_history_removes_only_exact_duplicates(self):
         client = FakeClient([
             ("history.get", [
@@ -319,6 +479,42 @@ class ReportRepositoryTests(unittest.TestCase):
         self.assertEqual(records["10"], [(100, "0"), (101, "1")])
         self.assertFalse(truncated)
         self.assertEqual(len(client.calls), 4)
+
+
+    def test_windowed_history_batches_item_ids_and_merges_results(self):
+        item_ids = [str(i) for i in range(1, 27)]
+        client = FakeClient([
+            ("history.get", [
+                {"itemid": "1", "clock": "100", "value": "1"},
+            ]),
+            ("history.get", [
+                {"itemid": "26", "clock": "101", "value": "0"},
+            ]),
+        ])
+        repository = ReportRepository(client=client)
+
+        records, truncated = repository.get_history_windowed(
+            item_ids, 3, 100, 101, window_seconds=2, limit=100
+        )
+
+        history_calls = [
+            params for method, params in client.calls
+            if method == "history.get"
+        ]
+        self.assertEqual(len(history_calls), 2)
+        self.assertEqual(
+            [len(params["itemids"]) for params in history_calls],
+            [25, 1],
+        )
+        self.assertEqual(
+            [item for params in history_calls for item in params["itemids"]],
+            item_ids,
+        )
+        self.assertEqual(
+            [(row["itemid"], row["clock"]) for row in records],
+            [("1", 100), ("26", 101)],
+        )
+        self.assertFalse(truncated)
 
 
 if __name__ == "__main__":

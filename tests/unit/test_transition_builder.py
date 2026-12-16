@@ -67,6 +67,27 @@ class TestRouterDependency(unittest.TestCase):
         self.assertTrue(result[1]["estimated"])
         self.assertEqual(result[1]["duration_seconds"], 100)
 
+    def test_unstable_router_does_not_mask_downstream_equipment(self):
+        intervals = {
+            "1": [self.interval(100, 200, "unstable")],
+            "2": [self.interval(50, 250)],
+        }
+
+        apply_router_dependency(
+            [self.router, self.nvr], intervals
+        )
+
+        self.assertEqual(
+            [
+                (x["start"], x["end"], x["status"])
+                for x in intervals["2"]
+            ],
+            [(50, 250, "healthy")],
+        )
+        self.assertFalse(
+            intervals["2"][0].get("router_dependency", False)
+        )
+
     def test_adjacent_router_outages_are_merged(self):
         second_router = dict(self.router, itemid="3")
         intervals = {

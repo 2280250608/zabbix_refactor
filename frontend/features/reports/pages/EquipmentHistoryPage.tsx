@@ -4,6 +4,7 @@ import { ColumnFilter, DataGrid } from '../../../shared/components/DataGrid';
 import { ReportPageFrame } from '../components/ReportPageFrame';
 import { useReportRequest } from '../hooks/useReportRequest';
 import { dateToLocalDateTime } from '../utils/report-utils';
+import { formatDateTime } from '../../../shared/utils/format-time';
 
 interface EquipmentRow {
   itemid: string;
@@ -38,6 +39,7 @@ const STATUS_OPTIONS = [
   ['problem', 'دارای مشکل'],
   ['unknown', 'بدون داده'],
   ['unstable', 'ناپایدار'],
+  ['severe_network_instability', 'ناپایداری شدید شبکه'],
   ['disconnected', 'قطع ارتباط'],
   ['monitoring_error', 'خطای پایش'],
 ];
@@ -129,8 +131,8 @@ export function EquipmentHistoryPage({
           }}
           clearFiltersLabel="پاک کردن همه فیلترها"
           pagination={{
-            page: pagination?.page ?? page,
-            pageSize: pagination?.page_size ?? pageSize,
+            page,
+            pageSize,
             totalItems: pagination?.total ?? 0,
             onPageChange: setPage,
             onPageSizeChange: (size) => {
@@ -238,8 +240,8 @@ export function EquipmentHistoryPage({
                   <td>{row.vehicle_name || row.vehicle_id}</td>
                   <td>{row.equipment_label || row.equipment} / {row.check}</td>
                   <td>{row.status_label || row.status}</td>
-                  <td>{row.start_text || '—'}</td>
-                  <td>{row.end_text || '—'}</td>
+                  <td>{formatDateTime(row.start_text)}</td>
+                  <td>{formatDateTime(row.end_text)}</td>
                   <td>{row.duration_text || '—'}</td>
                   <td>{row.failure_state_label || '—'}</td>
                   <td className="vehicle-table__description">

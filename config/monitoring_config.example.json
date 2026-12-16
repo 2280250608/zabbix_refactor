@@ -27,5 +27,13 @@
     "credentials_file": "config/camera_credentials.json",
     "request_timeout": 15,
     "max_workers": 12
+  },
+  "report_cache": {
+    "enabled": true,
+    "max_rows": 60000,
+    "overlap_rows": 10000,
+    "shift_rows": 50000,
+    "live_refresh_seconds": 60,
+    "max_reports": 8
   }
 }

@@ -66,6 +66,17 @@ def _present_router(source):
         },
         "metrics": metrics,
     }
+
+    severe = source.get("severe_network_instability")
+    if isinstance(severe, dict):
+        result["severe_network_instability"] = {
+            "severe": bool(severe.get("severe", False)),
+            "transitions": int(severe.get("transitions", 0) or 0),
+            "sample_count": int(severe.get("sample_count", 0) or 0),
+            "window_size": int(severe.get("window_size", 5) or 5),
+            "start_clock": severe.get("start_clock"),
+            "end_clock": severe.get("end_clock"),
+        }
     result.update(_diagnostics(source))
     return result
 

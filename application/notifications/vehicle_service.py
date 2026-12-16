@@ -26,15 +26,41 @@ from application.notifications.templates import vehicle_problems_message
 
 
 class VehicleNotificationService:
-    def __init__(self, problem_service, notification_service):
+    def __init__(
+        self, problem_service, notification_service, fleet_service=None
+    ):
         if not callable(getattr(problem_service, "get_active_problems", None)):
             raise TypeError("problem_service must implement get_active_problems.")
 
         if not callable(getattr(notification_service, "send", None)):
             raise TypeError("notification_service must implement send.")
 
+        if fleet_service is not None and not callable(
+            getattr(fleet_service, "get_vehicle", None)
+        ):
+            raise TypeError("fleet_service must implement get_vehicle.")
+
         self.problem_service = problem_service
         self.notification_service = notification_service
+        self.fleet_service = fleet_service
+
+    @staticmethod
+    def _severe_instability_problem(vehicle):
+        if not isinstance(vehicle, dict):
+            return None
+
+        equipment = vehicle.get("equipment") or {}
+        router = equipment.get("router") or {}
+        severe = router.get("severe_network_instability") or {}
+
+        if not isinstance(severe, dict) or severe.get("severe") is not True:
+            return None
+
+        return [{
+            "name": "Fleet: Severe network instability",
+            "severity": 5,
+            "clock": severe.get("start_clock"),
+        }]
 
     @staticmethod
     def _filter_notification_problems(problems):
@@ -74,6 +100,10 @@ class VehicleNotificationService:
 
         try:
             problems = self.problem_service.get_active_problems(vehicle_id)
+            severe_problems = None
+            if self.fleet_service is not None:
+                vehicle = self.fleet_service.get_vehicle(vehicle_id)
+                severe_problems = self._severe_instability_problem(vehicle)
         except Exception as exc:
             record_failure = getattr(
                 self.notification_service,
@@ -91,9 +121,12 @@ class VehicleNotificationService:
         if not isinstance(problems, list):
             raise RuntimeError("فهرست مشکلات فعال خودرو معتبر نیست.")
 
-        notification_problems = self._filter_notification_problems(
-            problems
-        )
+        if severe_problems is not None:
+            notification_problems = severe_problems
+        else:
+            notification_problems = self._filter_notification_problems(
+                problems
+            )
         message = vehicle_problems_message(
             vehicle_id,
             notification_problems,

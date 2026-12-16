@@ -3362,3 +3362,11 @@ body {
     width: min(100%, 220px);
   }
 }
+
+
+/* Severe router network instability */
+.attention-row__data-badge--severe {
+  color: #f06b76;
+  background: rgba(240, 107, 118, 0.12);
+  border: 1px solid rgba(240, 107, 118, 0.34);
+}

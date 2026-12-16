@@ -95,34 +95,180 @@
 }
 
 
-.excel-filter__menu--date-range { width: 250px; }
-.excel-filter__date-fields { display: grid; gap: 10px; }
-.excel-filter__date-fields label {
+.excel-filter__menu--date-range {
+  width: 310px;
+  max-height: min(440px, calc(100vh - 16px));
+  overflow-y: auto;
+}
+
+.excel-filter__date-fields {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.excel-filter__date-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.excel-filter__date-tabs button {
   display: grid;
   gap: 5px;
-  color: var(--ui-text, #d7e3f1);
-  font-size: 11px;
-}
-.excel-filter__date-fields input {
-  box-sizing: border-box;
-  width: 100%;
   min-width: 0;
-  padding: 7px 8px;
+  padding: 8px;
+  color: var(--ui-text, #d7e3f1);
+  background: var(--ui-filter-button-bg, #1b3551);
+  border: 1px solid var(--ui-filter-button-border, #34516f);
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  text-align: right;
+}
+
+.excel-filter__date-tabs button.is-active {
+  border-color: var(--ui-accent, #58a6ff);
+  background: var(--ui-filter-active-bg, #1b3856);
+}
+
+.excel-filter__date-tabs strong {
+  color: var(--ui-filter-active-text, #75baff);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.excel-filter__calendar {
+  display: grid;
+  gap: 8px;
+}
+
+.excel-filter__calendar-header {
+  display: grid;
+  grid-template-columns: 30px minmax(0, 1fr) minmax(0, 1fr) 30px;
+  gap: 5px;
+  align-items: center;
+}
+
+.excel-filter__calendar-header button,
+.excel-filter__calendar-header select {
+  min-width: 0;
+  height: 30px;
   color: var(--ui-text, #e8eef7);
-  color-scheme: dark;
   background: var(--ui-filter-button-bg, #1b3551);
   border: 1px solid var(--ui-filter-button-border, #34516f);
   border-radius: 5px;
   font: inherit;
+  font-size: 11px;
 }
-.excel-filter__date-fields > button {
+
+.excel-filter__calendar-header button {
+  cursor: pointer;
+  font-size: 19px;
+  line-height: 1;
+}
+
+.excel-filter__calendar-header select {
+  padding: 0 5px;
+}
+
+.excel-filter__calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  direction: rtl;
+}
+
+.excel-filter__weekday,
+.excel-filter__day,
+.excel-filter__day-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 32px;
+  border-radius: 5px;
+}
+
+.excel-filter__weekday {
+  color: var(--ui-muted, #91a5bd);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.excel-filter__day {
+  padding: 0;
+  color: var(--ui-text, #d7e3f1);
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+}
+
+.excel-filter__day:hover:not(:disabled) {
+  background: var(--ui-filter-active-bg, #1b3856);
+  border-color: var(--ui-accent, #58a6ff);
+}
+
+.excel-filter__day.is-selected {
+  color: #fff;
+  background: var(--ui-accent, #287ac5);
+  border-color: var(--ui-accent, #58a6ff);
+}
+
+.excel-filter__day:disabled {
+  opacity: .25;
+  cursor: not-allowed;
+}
+
+.excel-filter__clear-date {
   justify-self: start;
   color: var(--ui-filter-button-text, #9bcaff);
   background: var(--ui-filter-button-bg, #1b3551);
   border: 1px solid var(--ui-filter-button-border, #34516f);
   border-radius: 5px;
-  padding: 5px 8px;
+  padding: 6px 9px;
   cursor: pointer;
   font: inherit;
   font-size: 10px;
+}
+
+.excel-filter__date-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.excel-filter__apply-date {
+  color: #fff;
+  background: var(--ui-accent, #2563a6);
+  border: 1px solid var(--ui-accent, #58a6ff);
+  border-radius: 5px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+}
+
+.excel-filter__apply-date:hover {
+  filter: brightness(1.12);
+}
+
+
+/* Highlight today's Jalali date without overriding the selected-date state. */
+.excel-filter__day.is-today {
+  color: #5eead4;
+  border-color: #14b8a6;
+  box-shadow: inset 0 0 0 1px rgba(20, 184, 166, .28);
+  font-weight: 700;
+}
+
+.excel-filter__day.is-today.is-selected {
+  color: #fff;
+  border-color: #5eead4;
+  box-shadow: inset 0 0 0 1px #5eead4;
 }

@@ -256,6 +256,194 @@ class Api extends CController {
                 return;
             }
 
+            if ($path === '/api/alerts/history') {
+                $raw_query = $this->getInput('query', '');
+
+                if (!is_string($raw_query) || strlen($raw_query) > 4096) {
+                    $this->respond(400, ['error' => 'Invalid alerts history query']);
+                    return;
+                }
+
+                $raw_query = ltrim($raw_query, '?');
+                $seen_keys = [];
+
+                foreach (explode('&', $raw_query) as $part) {
+                    if ($part === '') {
+                        continue;
+                    }
+
+                    $separator = strpos($part, '=');
+                    $raw_key = ($separator === false)
+                        ? $part
+                        : substr($part, 0, $separator);
+                    $key = urldecode($raw_key);
+
+                    if (!in_array($key, [
+                        'vehicle_id',
+                        'alert_type',
+                        'from',
+                        'to'
+                    ], true)) {
+                        $this->respond(400, [
+                            'error' => 'Unknown alerts history parameter'
+                        ]);
+                        return;
+                    }
+
+                    if (isset($seen_keys[$key])) {
+                        $this->respond(400, [
+                            'error' => 'Duplicate alerts history parameter'
+                        ]);
+                        return;
+                    }
+
+                    $seen_keys[$key] = true;
+                }
+
+                parse_str($raw_query, $query_params);
+
+                $allowed_params = [
+                    'vehicle_id',
+                    'alert_type',
+                    'from',
+                    'to'
+                ];
+
+                if (array_diff(array_keys($query_params), $allowed_params)) {
+                    $this->respond(400, [
+                        'error' => 'Unknown alerts history parameter'
+                    ]);
+                    return;
+                }
+
+                foreach ($query_params as $key => $value) {
+                    if (!is_string($value) || strlen($value) > 128) {
+                        $this->respond(400, [
+                            'error' => 'Invalid alerts history parameter'
+                        ]);
+                        return;
+                    }
+                }
+
+                if (isset($query_params['vehicle_id'])
+                        && $query_params['vehicle_id'] !== ''
+                        && !ctype_digit($query_params['vehicle_id'])) {
+                    $this->respond(400, ['error' => 'Invalid vehicle ID']);
+                    return;
+                }
+
+                if (isset($query_params['alert_type'])
+                        && $query_params['alert_type'] !== ''
+                        && !in_array(
+                            $query_params['alert_type'],
+                            ['reboot', 'overnight'],
+                            true
+                        )) {
+                    $this->respond(400, ['error' => 'Invalid alert type']);
+                    return;
+                }
+
+                $encoded_query = http_build_query(
+                    $query_params,
+                    '',
+                    '&',
+                    PHP_QUERY_RFC3986
+                );
+
+                $backend_path = '/api/alerts/history';
+
+                if ($encoded_query !== '') {
+                    $backend_path .= '?'.$encoded_query;
+                }
+
+                $this->proxyBackend($backend_path, 'GET', '', '', 180);
+                return;
+            }
+
+            if ($path === '/api/startup-report') {
+                $raw_query = $this->getInput('query', '');
+
+                if (!is_string($raw_query) || strlen($raw_query) > 4096) {
+                    $this->respond(400, ['error' => 'Invalid startup report query']);
+                    return;
+                }
+
+                $raw_query = ltrim($raw_query, '?');
+                $seen_keys = [];
+
+                foreach (explode('&', $raw_query) as $part) {
+                    if ($part === '') {
+                        continue;
+                    }
+
+                    $separator = strpos($part, '=');
+                    $raw_key = ($separator === false)
+                        ? $part
+                        : substr($part, 0, $separator);
+                    $key = urldecode($raw_key);
+
+                    if (!in_array($key, ['vehicle_id', 'from', 'to'], true)) {
+                        $this->respond(400, [
+                            'error' => 'Unknown startup report parameter'
+                        ]);
+                        return;
+                    }
+
+                    if (isset($seen_keys[$key])) {
+                        $this->respond(400, [
+                            'error' => 'Duplicate startup report parameter'
+                        ]);
+                        return;
+                    }
+
+                    $seen_keys[$key] = true;
+                }
+
+                parse_str($raw_query, $query_params);
+
+                if (array_diff(
+                    array_keys($query_params),
+                    ['vehicle_id', 'from', 'to']
+                )) {
+                    $this->respond(400, [
+                        'error' => 'Unknown startup report parameter'
+                    ]);
+                    return;
+                }
+
+                foreach ($query_params as $key => $value) {
+                    if (!is_string($value) || strlen($value) > 128) {
+                        $this->respond(400, [
+                            'error' => 'Invalid startup report parameter'
+                        ]);
+                        return;
+                    }
+                }
+
+                if (isset($query_params['vehicle_id'])
+                        && $query_params['vehicle_id'] !== ''
+                        && !ctype_digit($query_params['vehicle_id'])) {
+                    $this->respond(400, ['error' => 'Invalid vehicle ID']);
+                    return;
+                }
+
+                $encoded_query = http_build_query(
+                    $query_params,
+                    '',
+                    '&',
+                    PHP_QUERY_RFC3986
+                );
+
+                $backend_path = '/api/startup-report';
+
+                if ($encoded_query !== '') {
+                    $backend_path .= '?'.$encoded_query;
+                }
+
+                $this->proxyBackend($backend_path, 'GET', '', '', 180);
+                return;
+            }
+
             if ($path === '/api/report') {
                 $raw_query = $this->getInput('query', '');
 

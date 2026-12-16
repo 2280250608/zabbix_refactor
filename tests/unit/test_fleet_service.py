@@ -65,6 +65,8 @@ class TestBuildFleetOverview(unittest.TestCase):
             "unknown": 1,
             "disconnected": 1,
             "unstable": 0,
+            "unstable_severe": 0,
+            "unstable_partial": 0,
             "status_distribution": {
                 "healthy": 2,
                 "problem": 2,
@@ -73,6 +75,44 @@ class TestBuildFleetOverview(unittest.TestCase):
                 "unstable": 0,
             },
         })
+
+    def test_counts_severe_and_partial_ping_instability_without_double_counting(self):
+        vehicles = [
+            {
+                "health": {"status": "healthy"},
+                "equipment": {"router": {
+                    "checks": {"ping": {"status": "unstable"}},
+                    "severe_network_instability": {"severe": True},
+                }},
+            },
+            {
+                "health": {"status": "healthy"},
+                "equipment": {"router": {
+                    "checks": {"ping": {"status": "healthy"}},
+                    "severe_network_instability": {"severe": True},
+                }},
+            },
+            {
+                "health": {"status": "unstable"},
+                "equipment": {"router": {
+                    "checks": {"ping": {"status": "unstable"}},
+                    "severe_network_instability": {"severe": False},
+                }},
+            },
+            {
+                "health": {"status": "healthy"},
+                "equipment": {"router": {
+                    "checks": {"ping": {"status": "healthy"}},
+                }},
+            },
+        ]
+
+        counts = build_fleet_overview(vehicles, 10)["counts"]
+        self.assertEqual(counts["unstable_severe"], 2)
+        self.assertEqual(counts["unstable_partial"], 1)
+        self.assertEqual(counts["unstable"], 3)
+        self.assertEqual(counts["healthy"], 3)
+        self.assertEqual(counts["status_distribution"]["unstable"], 1)
 
     def test_snmp_data_is_independent_from_router_health(self):
         vehicles = [{

@@ -15,6 +15,15 @@ export interface EquipmentMetric {
   unit: string;
 }
 
+export interface SevereNetworkInstability {
+  severe: boolean;
+  transitions: number;
+  sample_count: number;
+  window_size: number;
+  start_clock?: number | null;
+  end_clock?: number | null;
+}
+
 export interface CameraEquipment {
   id: string | number;
   status?: Status;
@@ -37,6 +46,7 @@ export interface Equipment {
     icmp_loss?: EquipmentMetric;
     response_time?: EquipmentMetric;
   };
+  severe_network_instability?: SevereNetworkInstability;
   summary?: {
     healthy?: number;
     failed?: number;
@@ -86,6 +96,8 @@ export interface FleetResponse {
     unknown: number;
     disconnected: number;
     unstable: number;
+    unstable_severe?: number;
+    unstable_partial?: number;
     healthy_with_data?: number;
     healthy_without_data?: number;
     problem_with_data?: number;

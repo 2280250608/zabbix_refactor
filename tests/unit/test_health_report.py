@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 
 import unittest
+from unittest.mock import patch
 
 from application.reports.health_report import HealthReportService
 
@@ -39,6 +40,47 @@ class FakeReportRepository:
             for item_id in item_ids
         }
         return records, {}, self.truncated
+
+    def get_recent_baselines(self, items, start, window_seconds=180):
+        self.history_requests += 1
+        item_ids = {str(item["itemid"]) for item in items}
+        self.history_item_ids = item_ids
+        return (
+            {
+                item_id: self.baselines[item_id]
+                for item_id in item_ids if item_id in self.baselines
+            },
+            False,
+        )
+
+    def iter_history_chunks(
+        self, item_ids, history_type, start, end,
+        window_seconds=None, limit=None,
+    ):
+        records = []
+        for item_id in item_ids:
+            for record in self.records.get(str(item_id), []):
+                if isinstance(record, dict):
+                    clock = int(record["clock"])
+                    value = record["value"]
+                else:
+                    clock, value = record
+                    clock = int(clock)
+
+                if start <= clock < end:
+                    records.append({
+                        "itemid": str(item_id),
+                        "clock": clock,
+                        "value": str(value),
+                    })
+
+        records.sort(key=lambda row: (
+            row["clock"], row["itemid"], row["value"]
+        ))
+        yield {
+            "records": records,
+            "truncated": self.truncated,
+        }
 
     def get_items_history_for_range(self, items, start, end, baseline_window=None):
         self.history_requests += 1
@@ -559,6 +601,20 @@ class HealthReportTests(unittest.TestCase):
             row["status"] == "healthy" for row in result["rows"]
         ))
 
+    def test_empty_status_report_clamps_large_page_to_first_page(self):
+        service, _ = self.build_service(items=[])
+
+        result = service.get_status_segment_report({
+            "page": 99,
+            "page_size": 10,
+            "status": "healthy",
+        })
+
+        self.assertEqual(result["pagination"]["page"], 1)
+        self.assertEqual(result["pagination"]["total"], 0)
+        self.assertEqual(result["pagination"]["total_pages"], 1)
+        self.assertEqual(result["rows"], [])
+
     def test_status_report_page_beyond_last_page_is_clamped(self):
         items = [{
             "itemid": "86",
@@ -579,6 +635,95 @@ class HealthReportTests(unittest.TestCase):
         self.assertEqual(result["pagination"]["page"], 1)
         self.assertEqual(result["pagination"]["total"], 1)
         self.assertEqual(len(result["rows"]), 1)
+
+
+    def test_status_report_windows_preserve_shift_and_overlap(self):
+        items = [{
+            "itemid": "86",
+            "hostid": "1",
+            "name": "Mikrotik: SNMP agent availability",
+            "value_type": "3",
+        }]
+
+        def build_window(**kwargs):
+            offset = kwargs["offset"]
+            limit = kwargs["limit"]
+            total = 200000
+            count = min(limit, max(0, total - offset))
+            return (
+                [{"id": index} for index in range(offset, offset + count)],
+                total,
+            )
+
+        cases = (
+            (1, 0),
+            (5001, 50000),
+            (6001, 50000),
+            (10001, 100000),
+        )
+
+        with patch(
+            "application.reports.health_report.build_report_rows",
+            side_effect=build_window,
+        ) as builder:
+            for requested_page, expected_window_start in cases:
+                service, _ = self.build_service(items=items)
+                result = service.get_status_segment_report({
+                    "page": requested_page,
+                    "page_size": 10,
+                })
+
+                call = builder.call_args
+                self.assertEqual(
+                    call.kwargs["offset"],
+                    expected_window_start,
+                )
+                self.assertEqual(call.kwargs["limit"], 60000)
+                self.assertEqual(
+                    result["rows"][0]["id"],
+                    (requested_page - 1) * 10,
+                )
+                self.assertEqual(result["pagination"]["total"], 200000)
+
+    def test_status_report_rebuilds_window_after_large_page_is_clamped(self):
+        items = [{
+            "itemid": "86",
+            "hostid": "1",
+            "name": "Mikrotik: SNMP agent availability",
+            "value_type": "3",
+        }]
+        total = 123456
+
+        def build_window(**kwargs):
+            offset = kwargs["offset"]
+            limit = kwargs["limit"]
+            count = min(limit, max(0, total - offset))
+            return (
+                [{"id": index} for index in range(offset, offset + count)],
+                total,
+            )
+
+        service, _ = self.build_service(items=items)
+
+        with patch(
+            "application.reports.health_report.build_report_rows",
+            side_effect=build_window,
+        ) as builder:
+            result = service.get_status_segment_report({
+                "page": 99999,
+                "page_size": 10,
+            })
+
+        self.assertEqual(
+            [call.kwargs["offset"] for call in builder.call_args_list],
+            [950000, 100000],
+        )
+        self.assertEqual(result["pagination"]["page"], 12346)
+        self.assertEqual(result["pagination"]["total"], total)
+        self.assertEqual(
+            result["rows"],
+            [{"id": index} for index in range(123450, 123456)],
+        )
 
 
 if __name__ == "__main__":

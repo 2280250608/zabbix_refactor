@@ -160,6 +160,8 @@ def translate_problem_title(title):
         return "فضای خالی ذخیره‌سازی دستگاه کم است"
 
     fleet_translations = {
+        "Fleet: Severe network instability":
+            "ناپایداری شدید شبکه",
         "Fleet: Router boot belongs to previous day":
             "روتر از روز قبل روشن مانده و راه‌اندازی مجدد نشده است",
         "Fleet: Router rebooted during current day":

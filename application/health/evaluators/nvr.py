@@ -12,7 +12,7 @@ from application.health.evaluators.base import (
 
 
 class NVREvaluator:
-    def evaluate(self, items, triggers, config, default_timeout, severity):
+    def evaluate(self, items, triggers, config, default_timeout, severity, now=None):
         timeout = int(config.get("data_timeout", default_timeout))
         definitions = (
             ("NVR: ICMP ping", "NVR is unreachable by ICMP"),
@@ -26,7 +26,7 @@ class NVREvaluator:
 
         for name, description in definitions:
             item = find_item(items, name)
-            if not is_data_fresh(item, timeout):
+            if not is_data_fresh(item, timeout, now):
                 results[name] = "unknown"
                 unknowns.append(name + ": missing or outdated monitoring data")
             elif not value_is_one(item):
@@ -53,7 +53,7 @@ class NVREvaluator:
             item = find_item(items, trigger_map.get(description, ""))
             if (
                 description in trigger_map
-                and is_data_fresh(item, timeout)
+                and is_data_fresh(item, timeout, now)
                 and not value_is_one(item)
             ):
                 active.append(description)

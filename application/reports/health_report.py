@@ -35,6 +35,11 @@ from application.reports.interval_builder import (
     build_first_record_intervals,
     build_range_intervals,
     format_time,
+    duration_text,
+)
+from application.reports.row_builder import build_report_rows
+from application.reports.streaming_report_processor import (
+    StreamingReportProcessor,
 )
 from application.reports.transition_builder import (
     apply_router_dependency,
@@ -48,6 +53,7 @@ STATUS_LABELS = {
     "problem": "دارای مشکل",
     "unknown": "نامشخص",
     "unstable": "ناپایدار",
+    "severe_network_instability": "ناپایداری شدید شبکه",
     "disconnected": "قطع ارتباط",
     "monitoring_error": "خطای پایش",
 }
@@ -127,12 +133,14 @@ class HealthReportService:
         self.report_repository = report_repository
         self.clock = clock or time.time
         self._status_report_cache = TTLReportCache(
-            ttl_seconds=15,
+            ttl_seconds=60,
             max_entries=8,
+            max_rows=60000,
         )
 
     @staticmethod
     def _empty_result(vehicle_options, now, page=1, page_size=10):
+        page = 1
         return {
             "mode": "status_segments",
             "rows": [],
@@ -154,8 +162,13 @@ class HealthReportService:
         with collect_api_metrics() as metrics:
             try:
                 result = self._build_status_segment_report(params)
-            except Exception:
+            except Exception as error:
                 metrics.failed = True
+                logger.exception(
+                    "status_report failed: error_type=%s error=%s",
+                    type(error).__name__,
+                    error,
+                )
                 raise
             finally:
                 elapsed_ms = (time.perf_counter() - started) * 1000
@@ -313,167 +326,120 @@ class HealthReportService:
         if not selected_items:
             return self._empty_result(vehicle_options, now, page, page_size)
 
-        baselines, records_by_item, _, truncated = (
-            self.report_repository.get_items_history_for_range(
+        baselines, baseline_truncated = (
+            self.report_repository.get_recent_baselines(
                 selected_items,
                 start,
-                end,
-                baseline_window=REPORT_TIMEOUT,
+                window_seconds=REPORT_TIMEOUT,
             )
         )
 
+        streaming_processor = StreamingReportProcessor(
+            report_repository=self.report_repository,
+            items=selected_items,
+            start=start,
+            end=end,
+            baselines=baselines,
+            confirm_samples=1,
+            status_resolver_for_item=(
+                lambda item: (
+                    router_loss_status if _is_router_loss_item(item) else None
+                )
+            ),
+        )
+        intervals_by_item, history_truncated = streaming_processor.run()
+        truncated = baseline_truncated or history_truncated
+
         metrics = get_active_metrics()
         if metrics is not None:
-            metrics.history_records = sum(
-                len(records) for records in records_by_item.values()
-            )
-
-        intervals_by_item = {}
-        for item in selected_items:
-            item_id = str(item["itemid"])
-            intervals_by_item[item_id] = build_range_intervals(
-                item=item,
-                equipment=item["_equipment"],
-                label=item["_check_label"],
-                start=start,
-                end=end,
-                baseline=baselines,
-                records=records_by_item,
-                confirm_samples=1,
-                status_resolver=(
-                    router_loss_status if _is_router_loss_item(item) else None
-                ),
-            )
+            metrics.history_records = streaming_processor.history_record_count
 
         # وابستگی روتر باید قبل از فیلتر و صفحه‌بندی اعمال شود.
         apply_router_dependency(selected_items, intervals_by_item)
 
-        page_candidates = []
-        sequence = 0
-
-        def add_row(row):
-            nonlocal sequence
-
-            sort_key = (
-                row.get("_sort", -1),
-                row.get("vehicle_id", ""),
-                row.get("equipment", ""),
-                row.get("itemid", ""),
-            )
-            page_candidates.append((sort_key, -sequence, row))
-            sequence += 1
-
-        for item in selected_items:
-            item_id = str(item["itemid"])
-            records = records_by_item.get(item_id, [])
-            baseline = baselines.get(item_id)
-            item_rows = intervals_by_item.get(item_id, [])
-
-            try:
-                lastclock = int(item.get("lastclock") or 0)
-            except (TypeError, ValueError):
-                lastclock = 0
-
-            # فقط آیتمی که قطعاً هیچ سابقه‌ای ندارد، ردیف بدون بازه می‌گیرد.
-            if not records and not baseline and lastclock <= 0:
-                missing_status = (
-                    "monitoring_error"
-                    if _is_router_loss_item(item)
-                    else "unknown"
-                )
-                if status_filter and status_filter != missing_status:
-                    continue
-
-                equipment = item["_equipment"]
-                check_label = item["_check_label"]
-                equipment_label = {
-                    "router": "روتر",
-                    "nvr": "NVR",
-                    "camera": "دوربین",
-                    "wifi": "Wi-Fi",
-                }.get(equipment, equipment)
-
-                add_row({
+        # رخداد شدید مستقل است و بر وضعیت تجهیزات پایین‌دست اثر ندارد.
+        for item_id, events in streaming_processor.severe_network_events.items():
+            item = streaming_processor.items_by_id[item_id]
+            target_rows = intervals_by_item[item_id]
+            for event in events:
+                event_start = int(event["start"])
+                event_end = int(event["end"])
+                duration = max(0, event_end - event_start)
+                target_rows.append({
                     "itemid": item_id,
-                    "vehicle_id": item["_vehicle_id"],
-                    "vehicle_name": item["_vehicle_name"],
-                    "equipment": equipment,
-                    "equipment_label": equipment_label,
-                    "check": check_label,
-                    "status": missing_status,
-                    "status_label": STATUS_LABELS[missing_status],
-                    "start": None,
-                    "end": None,
-                    "start_text": None,
-                    "end_text": None,
-                    "duration_seconds": None,
-                    "duration_text": None,
+                    "vehicle_id": str(item.get("_vehicle_id", "")),
+                    "vehicle_name": item.get("_vehicle_name", ""),
+                    "equipment": "router",
+                    "equipment_label": "روتر",
+                    "check": "Ping روتر",
+                    "status": "severe_network_instability",
+                    "status_label": STATUS_LABELS["severe_network_instability"],
+                    "start": event_start,
+                    "end": event_end,
+                    "start_text": format_time(event_start),
+                    "end_text": format_time(event_end),
+                    "duration_seconds": duration,
+                    "duration_text": duration_text(duration),
                     "start_estimated": False,
-                    "failure_state": "",
-                    "failure_state_label": "-",
+                    "failure_state": "severe",
+                    "failure_state_label": "تشخیص داده شد",
                     "initial_failure": False,
                     "initial_failure_time": None,
-                    "description": (
-                        "داده معتبر برای پایش Ping روتر در History زبیکس وجود ندارد؛ "
-                        "این وضعیت به معنی قطع ارتباط شبکه نیست."
-                        if missing_status == "monitoring_error"
-                        else "برای این آیتم هیچ رکوردی در History زبیکس وجود ندارد."
-                    ),
-                    "last_data_text": None,
                     "router_dependency": False,
-                    "_sort": -1,
+                    "description": (
+                        "در پنج نمونه متوالی، حداقل سه تغییر وضعیت بین حالت‌های "
+                        "اتصال، ناپایداری و قطع ارتباط تشخیص داده شد."
+                    ),
+                    "_sort": event_start,
                 })
-                continue
+            target_rows.sort(key=lambda row: row.get("start", 0))
 
-            last_data_clock = lastclock
-            if last_data_clock <= 0:
-                clocks = [int(record[0]) for record in records]
-                if baseline:
-                    clocks.append(int(baseline[0]))
-                last_data_clock = max(clocks, default=0)
+        cache_window_size = 60000
+        cache_window_shift = 50000
+        requested_offset = (page - 1) * page_size
+        window_start = (
+            requested_offset // cache_window_shift
+        ) * cache_window_shift
 
-            last_data_text = (
-                format_time(last_data_clock) if last_data_clock > 0 else None
-            )
+        builder_args = {
+            "selected_items": selected_items,
+            "baselines": baselines,
+            "records_by_item": {},
+            "intervals_by_item": intervals_by_item,
+            "start": start,
+            "end": end,
+            "status_filter": status_filter,
+            "status_labels": STATUS_LABELS,
+            "is_router_loss_item": _is_router_loss_item,
+            "last_data_clocks": streaming_processor.last_data_clocks,
+        }
 
-            for row in item_rows:
-                if row["end"] <= start or row["start"] >= end:
-                    continue
-                if status_filter and row["status"] != status_filter:
-                    continue
-
-                row = dict(row)
-                row["last_data_text"] = last_data_text
-                row["description"] = equipment_issue_text(row)
-
-                if row.get("router_dependency"):
-                    if row.get("router_dependency_status") == "unstable":
-                        row["description"] = (
-                            "به علت ناپایداری ارتباط روتر، وضعیت این تجهیز "
-                            "قابل ارزیابی نیست."
-                        )
-                    else:
-                        row["description"] = (
-                            "به علت قطع ارتباط روتر، وضعیت این تجهیز "
-                            "قابل ارزیابی نیست."
-                        )
-
-                row["_sort"] = row["start"]
-                add_row(row)
-
-        ordered_candidates = sorted(
-            page_candidates,
-            key=lambda entry: (entry[0], entry[1]),
-            reverse=True,
+        window_rows, total = build_report_rows(
+            **builder_args,
+            offset=window_start,
+            limit=cache_window_size,
+            return_total=True,
         )
-        all_rows = [entry[2] for entry in ordered_candidates]
-        for row in all_rows:
-            row.pop("_sort", None)
 
-        total = len(all_rows)
         total_pages = max(1, (total + page_size - 1) // page_size)
         page = min(page, total_pages)
         offset = (page - 1) * page_size
+
+        # اگر صفحه درخواستی از انتهای گزارش عبور کرده باشد،
+        # پنجره را برای آخرین صفحه معتبر دوباره می‌سازیم.
+        if not total:
+            window_start = 0
+            window_rows = []
+        elif window_start > offset:
+            window_start = (
+                offset // cache_window_shift
+            ) * cache_window_shift
+            window_rows, total = build_report_rows(
+                **builder_args,
+                offset=window_start,
+                limit=cache_window_size,
+                return_total=True,
+            )
 
         result = {
             "mode": "status_segments",
@@ -483,22 +449,24 @@ class HealthReportService:
                 "from_text": format_time(start),
                 "to_text": format_time(end),
             },
-            "rows": all_rows,
+            "rows": window_rows,
+            "window_start": window_start,
+            "total": total,
             "vehicle_options": vehicle_options,
             "generated_at": format_time(now),
             "truncated": truncated,
             "data_timeout_seconds": REPORT_TIMEOUT,
-            "pagination": {
-                "page": page,
-                "page_size": page_size,
-                "total": total,
-                "total_pages": total_pages,
-            },
         }
         self._status_report_cache.set(cache_key, result)
 
-        result["rows"] = all_rows[offset:offset + page_size]
-        return result
+        cached_page = self._status_report_cache.get_page(
+            cache_key,
+            page,
+            page_size,
+        )
+        if cached_page is None:
+            raise RuntimeError("گزارش ساخته شد اما صفحه در پنجره Cache موجود نیست.")
+        return cached_page
 
 
     def get_failure_trend_report(self, start, end):

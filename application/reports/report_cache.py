@@ -20,13 +20,10 @@ class TTLReportCache:
         self.max_rows = max(1, int(max_rows))
         self.clock = clock or time.monotonic
         self._entries = OrderedDict()
-        self._row_count = 0
         self._lock = RLock()
 
     def _remove_locked(self, key):
-        entry = self._entries.pop(key, None)
-        if entry is not None:
-            self._row_count -= entry[2]
+        self._entries.pop(key, None)
 
     def get(self, key):
         now = self.clock()
@@ -44,6 +41,8 @@ class TTLReportCache:
             return deepcopy(value)
 
     def get_page(self, key, page, page_size):
+        page = max(1, int(page))
+        page_size = max(1, int(page_size))
         now = self.clock()
         with self._lock:
             entry = self._entries.get(key)
@@ -57,17 +56,30 @@ class TTLReportCache:
 
             self._entries.move_to_end(key)
             rows = value.get("rows", [])
-            total = len(rows)
+            pagination = value.get("pagination") or {}
+            total = int(
+                value.get("total", pagination.get("total", len(rows)))
+            )
+            window_start = int(value.get("window_start", 0))
             total_pages = max(1, (total + page_size - 1) // page_size)
             page = min(page, total_pages)
             offset = (page - 1) * page_size
+            page_end = min(offset + page_size, total)
+            window_end = window_start + len(rows)
+
+            # فقط وقتی کل صفحه در پنجره ذخیره‌شده موجود باشد پاسخ بده.
+            if offset < window_start or page_end > window_end:
+                return None
 
             result = {
                 name: deepcopy(item)
                 for name, item in value.items()
-                if name != "rows" and name != "pagination"
+                if name not in ("rows", "pagination", "total", "window_start")
             }
-            result["rows"] = deepcopy(rows[offset:offset + page_size])
+            local_offset = offset - window_start
+            result["rows"] = deepcopy(
+                rows[local_offset:local_offset + page_size]
+            )
             result["pagination"] = {
                 "page": page,
                 "page_size": page_size,
@@ -91,17 +103,13 @@ class TTLReportCache:
                 stored_value,
                 row_count,
             )
-            self._row_count += row_count
             self._entries.move_to_end(key)
 
-            while (
-                len(self._entries) > self.max_entries
-                or self._row_count > self.max_rows
-            ):
+            while len(self._entries) > self.max_entries:
                 oldest_key = next(iter(self._entries))
                 self._remove_locked(oldest_key)
 
     def clear(self):
         with self._lock:
             self._entries.clear()
-            self._row_count = 0
+    

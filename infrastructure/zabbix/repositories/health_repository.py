@@ -65,10 +65,10 @@ class HealthRepository:
             "filter": {"status": 0},
         })
 
-    def get_history(self, item_id, limit=3):
+    def get_history(self, item_id, limit=3, history_type=3):
         return self._api("history.get", {
             "output": ["clock", "value"],
-            "history": 3,
+            "history": int(history_type),
             "itemids": [str(item_id)],
             "sortfield": "clock",
             "sortorder": "DESC",

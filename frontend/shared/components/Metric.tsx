@@ -11,6 +11,7 @@ export type MetricTone =
 export interface MetricBreakdownItem {
   label: string;
   value: number;
+  color?: string;
 }
 
 export interface MetricProps {
@@ -67,7 +68,7 @@ export function Metric({
         {breakdown?.length ? (
           <div className="metric-card__breakdown">
             {breakdown.map((item) => (
-              <span key={item.label}>
+              <span key={item.label} style={item.color ? { color: item.color } : undefined}>
                 {item.label}: <b>{formatValue(item.value)}</b>
               </span>
             ))}

@@ -35,6 +35,34 @@ class VehiclePresenterTests(unittest.TestCase):
         self.assertEqual(router["metrics"]["icmp_loss"]["value"], 0.0)
         self.assertEqual(router["metrics"]["response_time"]["unit"], "ms")
 
+    def test_presents_severe_network_instability(self):
+        result = present_equipment({
+            "router": {
+                "status": "healthy",
+                "snmp_status": "healthy",
+                "ping_status": "available",
+                "items": {},
+                "severe_network_instability": {
+                    "severe": True,
+                    "transitions": 4,
+                    "sample_count": 5,
+                    "window_size": 5,
+                    "start_clock": 100,
+                    "end_clock": 340,
+                },
+            }
+        })
+
+        router = result["router"]
+        self.assertEqual(router["status"], "healthy")
+        self.assertTrue(router["severe_network_instability"]["severe"])
+        self.assertEqual(
+            router["severe_network_instability"]["transitions"], 4
+        )
+        self.assertEqual(
+            router["severe_network_instability"]["start_clock"], 100
+        )
+
     def test_presents_unstable_router_ping(self):
         result = present_equipment({
             "router": {

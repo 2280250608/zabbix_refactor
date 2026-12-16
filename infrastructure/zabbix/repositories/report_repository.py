@@ -23,7 +23,8 @@ from infrastructure.zabbix.exceptions import ZabbixResponseError
 
 
 class ReportRepository:
-    DATA_LIMIT = 2000000
+    DATA_LIMIT = 100000
+    HISTORY_ITEM_BATCH_SIZE = 25
     BASELINE_SECONDS = 86400
     WINDOW_SECONDS = 86400
     FIRST_HISTORY_LIMIT = 100000
@@ -152,6 +153,153 @@ class ReportRepository:
 
         return self._api("history.get", params)
 
+    def iter_history_chunks(
+        self,
+        item_ids,
+        history_type,
+        start,
+        end,
+        window_seconds=None,
+        limit=None,
+    ):
+        """
+        تاریخچه را به‌صورت قطعه‌های زمانی مرتب‌شده تحویل می‌دهد.
+
+        هر قطعه پس از دریافت کامل تمام دسته‌های Item همان بازه
+        تحویل می‌شود. در صورت اشباع، کل بازه تقسیم و دوباره خوانده
+        می‌شود تا ترتیب زمانی سراسری حفظ شود.
+
+        خروجی هر قطعه:
+            {
+                "start": int,
+                "end": int,
+                "records": [
+                    {"itemid": str, "clock": int, "value": str}
+                ],
+                "truncated": bool,
+            }
+
+        فقط داده‌های پنجره در حال پردازش در حافظه نگهداری می‌شوند.
+        """
+        item_ids = self._normalize_ids(item_ids, "item_ids")
+
+        if isinstance(history_type, bool) or int(history_type) not in (0, 3):
+            raise ValueError(
+                "Only numeric history types 0 and 3 are supported."
+            )
+        history_type = int(history_type)
+
+        start = self._validate_timestamp(start, "start")
+        end = self._validate_timestamp(end, "end")
+
+        if end < start:
+            raise ValueError("History end cannot be before start.")
+
+        if window_seconds is None:
+            window_seconds = self.WINDOW_SECONDS
+
+        if (
+            isinstance(window_seconds, bool)
+            or not isinstance(window_seconds, int)
+            or window_seconds < 1
+        ):
+            raise ValueError("window_seconds must be a positive integer.")
+
+        if limit is None:
+            limit = self.DATA_LIMIT
+
+        if isinstance(limit, bool) or not isinstance(limit, int) or limit < 1:
+            raise ValueError("limit must be a positive integer.")
+
+        batch_size = self.HISTORY_ITEM_BATCH_SIZE
+        if (
+            isinstance(batch_size, bool)
+            or not isinstance(batch_size, int)
+            or batch_size < 1
+        ):
+            raise ValueError("HISTORY_ITEM_BATCH_SIZE must be positive.")
+
+        if not item_ids:
+            return
+
+        batches = [
+            item_ids[offset:offset + batch_size]
+            for offset in range(0, len(item_ids), batch_size)
+        ]
+
+        pending = []
+        cursor = start
+
+        while cursor <= end:
+            window_end = min(end, cursor + window_seconds - 1)
+            pending.append((cursor, window_end))
+            cursor = window_end + 1
+
+        while pending:
+            window_start, window_end = pending.pop(0)
+            window_records = []
+            saturated = False
+
+            # تمام دسته‌ها باید برای همین پنجره بررسی شوند.
+            for batch_ids in batches:
+                result = self.get_history(
+                    item_ids=batch_ids,
+                    history_type=history_type,
+                    start=window_start,
+                    end=window_end,
+                    sort_order="ASC",
+                    limit=limit,
+                )
+
+                if len(result) >= limit:
+                    saturated = True
+
+                for record in result:
+                    item_id = str(record.get("itemid", "")).strip()
+                    if item_id not in batch_ids:
+                        continue
+
+                    window_records.append({
+                        "itemid": item_id,
+                        "clock": int(record["clock"]),
+                        "value": str(record["value"]),
+                    })
+
+            # در صورت اشباع، نتایج تلاش فعلی تحویل داده نمی‌شوند.
+            if saturated and window_start < window_end:
+                midpoint = (window_start + window_end) // 2
+
+                # درج در ابتدای صف، با حفظ ترتیب زمانی.
+                pending.insert(0, (midpoint + 1, window_end))
+                pending.insert(0, (window_start, midpoint))
+                continue
+
+            # حذف تکرار دقیق فقط در محدوده همین قطعه.
+            unique_records = {}
+            for record in window_records:
+                key = (
+                    record["itemid"],
+                    record["clock"],
+                    record["value"],
+                )
+                unique_records[key] = record
+
+            records = sorted(
+                unique_records.values(),
+                key=lambda row: (
+                    row["clock"],
+                    row["itemid"],
+                    row["value"],
+                ),
+            )
+
+            yield {
+                "start": window_start,
+                "end": window_end,
+                "records": records,
+                "truncated": saturated,
+            }
+
     def get_history_windowed(
         self,
         item_ids,
@@ -162,11 +310,11 @@ class ReportRepository:
         limit=None,
     ):
         """
-        تاریخچه را در پنجره‌های زمانی می‌خواند.
+        تاریخچه را با دسته‌بندی Itemها و پنجره‌های زمانی دریافت می‌کند.
 
-        اگر یک پنجره به سقف داده برسد، پنجره به بازه‌های کوچک‌تر
-        تقسیم می‌شود. در صورت رسیدن به یک ثانیه و باقی‌ماندن
-        بیش از سقف، truncated=True گزارش می‌شود.
+        هر درخواست حداکثر HISTORY_ITEM_BATCH_SIZE شناسه دارد.
+        اگر پنجره‌ای به سقف داده برسد، همان پنجره نصف می‌شود.
+        رکوردهای تکراری دقیق حذف و خروجی نهایی مرتب می‌شود.
         """
         item_ids = self._normalize_ids(item_ids, "item_ids")
 
@@ -198,61 +346,148 @@ class ReportRepository:
         records = []
         seen = set()
         truncated = False
-        pending = []
-        cursor = start
+        batch_size = self.HISTORY_ITEM_BATCH_SIZE
 
-        while cursor <= end:
-            window_end = min(end, cursor + window_seconds - 1)
-            pending.append((cursor, window_end))
-            cursor = window_end + 1
+        if (
+            isinstance(batch_size, bool)
+            or not isinstance(batch_size, int)
+            or batch_size < 1
+        ):
+            raise ValueError("HISTORY_ITEM_BATCH_SIZE must be positive.")
 
-        while pending:
-            window_start, window_end = pending.pop(0)
+        for batch_offset in range(0, len(item_ids), batch_size):
+            batch_ids = item_ids[batch_offset:batch_offset + batch_size]
+            pending = []
+            cursor = start
 
-            result = self.get_history(
-                item_ids=item_ids,
-                history_type=history_type,
-                start=window_start,
-                end=window_end,
-                sort_order="ASC",
-                limit=limit,
-            )
+            while cursor <= end:
+                window_end = min(end, cursor + window_seconds - 1)
+                pending.append((cursor, window_end))
+                cursor = window_end + 1
 
-            if len(result) >= limit:
-                if window_start < window_end:
-                    midpoint = (window_start + window_end) // 2
+            while pending:
+                window_start, window_end = pending.pop(0)
 
-                    pending.insert(
-                        0, (midpoint + 1, window_end)
-                    )
-                    pending.insert(
-                        0, (window_start, midpoint)
-                    )
-                    continue
+                result = self.get_history(
+                    item_ids=batch_ids,
+                    history_type=history_type,
+                    start=window_start,
+                    end=window_end,
+                    sort_order="ASC",
+                    limit=limit,
+                )
 
-                truncated = True
+                if len(result) >= limit:
+                    if window_start < window_end:
+                        midpoint = (window_start + window_end) // 2
+                        pending.insert(0, (midpoint + 1, window_end))
+                        pending.insert(0, (window_start, midpoint))
+                        continue
 
-            for record in result:
-                item_id = str(record.get("itemid", ""))
-                clock = int(record["clock"])
-                value = str(record["value"])
-                unique_key = (item_id, clock, value)
+                    truncated = True
 
-                if unique_key in seen:
-                    continue
+                for record in result:
+                    item_id = str(record.get("itemid", ""))
+                    clock = int(record["clock"])
+                    value = str(record["value"])
+                    unique_key = (item_id, clock, value)
 
-                seen.add(unique_key)
-                records.append({
-                    "itemid": item_id,
-                    "clock": clock,
-                    "value": value,
-                })
+                    if unique_key in seen:
+                        continue
+
+                    seen.add(unique_key)
+                    records.append({
+                        "itemid": item_id,
+                        "clock": clock,
+                        "value": value,
+                    })
 
         records.sort(
             key=lambda row: (row["clock"], row["itemid"], row["value"])
         )
 
         return records, truncated
+
+
+    def get_recent_baselines(self, items, start, window_seconds=180):
+        """
+        آخرین نمونه معتبر هر Item را فقط از پنجره محدود قبل از شروع
+        گزارش دریافت می‌کند.
+
+        خروجی:
+            (baseline_by_item, truncated)
+        """
+        start = self._validate_timestamp(start, "start")
+
+        if (
+            isinstance(window_seconds, bool)
+            or not isinstance(window_seconds, int)
+            or window_seconds < 1
+        ):
+            raise ValueError("window_seconds must be a positive integer.")
+
+        baseline_by_item = {}
+        ids_by_type = {}
+
+        if start <= 0:
+            return baseline_by_item, False
+
+        history_start = max(0, start - window_seconds)
+        history_end = start - 1
+
+        for item in items:
+            item_id = str(item.get("itemid", "")).strip()
+            if not item_id or not item_id.isdigit():
+                raise ValueError("Item contains an invalid itemid.")
+
+            lastclock = item.get("lastclock")
+            if lastclock is not None:
+                try:
+                    if int(lastclock or 0) <= 0:
+                        continue
+                except (TypeError, ValueError):
+                    continue
+
+            try:
+                history_type = int(item.get("value_type", 3))
+            except (TypeError, ValueError):
+                continue
+
+            if history_type not in (0, 3):
+                continue
+
+            ids_by_type.setdefault(history_type, []).append(item_id)
+
+        truncated = False
+
+        for history_type, item_ids in ids_by_type.items():
+            item_ids = list(dict.fromkeys(item_ids))
+
+            chunks = self.iter_history_chunks(
+                item_ids=item_ids,
+                history_type=history_type,
+                start=history_start,
+                end=history_end,
+                window_seconds=window_seconds,
+            )
+
+            for chunk in chunks:
+                truncated = truncated or chunk["truncated"]
+
+                for record in chunk["records"]:
+                    item_id = record["itemid"]
+                    clock = record["clock"]
+                    current = baseline_by_item.get(item_id)
+
+                    # در زمان برابر، اولین رکورد مرتب‌شده حفظ می‌شود.
+                    if current is None or clock > current[0]:
+                        baseline_by_item[item_id] = (
+                            clock,
+                            record["value"],
+                        )
+
+        return baseline_by_item, truncated
+
 
     def get_items_history(self, items, start, end):
         """

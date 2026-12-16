@@ -197,6 +197,7 @@ def build_http_services(config=None):
                 event_repository=EventRepository(client=client),
             ),
             notification_service=notification_application_service,
+            fleet_service=fleet_service,
         )
 
     vehicle_management_service = VehicleManagementService.build(

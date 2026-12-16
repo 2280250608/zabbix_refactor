@@ -33,15 +33,19 @@ class CameraSnapshotScheduler:
         )
 
         while not stop_event.is_set():
+            cycle_started_at = time.monotonic()
+
             try:
-                # The worker queries Zabbix again on every cycle.
                 self.worker.run_once()
             except Exception:
                 self.logger.exception(
                     "Camera snapshot cycle failed; retrying next cycle."
                 )
 
-            if stop_event.wait(self.interval):
+            elapsed = time.monotonic() - cycle_started_at
+            remaining = max(0.0, self.interval - elapsed)
+
+            if stop_event.wait(remaining):
                 break
 
         self.logger.info("Camera snapshot scheduler stopped.")

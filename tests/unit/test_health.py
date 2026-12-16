@@ -339,6 +339,69 @@ class RouterEvaluatorTests(unittest.TestCase):
         self.assertEqual(result["ping_status"], "available")
         self.assertEqual(result["status"], "healthy")
 
+    def test_severe_tag_remains_until_four_identical_recovery_samples(self):
+        history = [
+            {"clock": 100 + index * 60, "value": value}
+            for index, value in enumerate(["0", "100", "0", "100", "0"])
+        ]
+
+        def evaluate_at(clock):
+            latest = history[-1]
+            self.repo.get_history.return_value = list(reversed(history[-5:]))
+            return self.evaluator._severe_network_instability(
+                {
+                    "itemid": "loss",
+                    "lastclock": str(latest["clock"]),
+                    "lastvalue": latest["value"],
+                },
+                180,
+                clock,
+            )
+
+        self.assertTrue(evaluate_at(340)["severe"])
+
+        for clock in (400, 460, 520):
+            history.append({"clock": clock, "value": "0"})
+            self.assertTrue(evaluate_at(clock)["severe"])
+
+        history.append({"clock": 580, "value": "0"})
+        self.assertFalse(evaluate_at(580)["severe"])
+
+    def test_severe_recovery_counter_resets_when_ping_state_changes(self):
+        history = [
+            {"clock": 100 + index * 60, "value": value}
+            for index, value in enumerate(["0", "100", "0", "100", "0"])
+        ]
+
+        def evaluate_at(clock):
+            latest = history[-1]
+            self.repo.get_history.return_value = list(reversed(history[-5:]))
+            return self.evaluator._severe_network_instability(
+                {
+                    "itemid": "loss",
+                    "lastclock": str(latest["clock"]),
+                    "lastvalue": latest["value"],
+                },
+                180,
+                clock,
+            )
+
+        self.assertTrue(evaluate_at(340)["severe"])
+
+        for clock, value in (
+            (400, "0"),
+            (460, "0"),
+            (520, "10"),
+            (580, "0"),
+            (640, "0"),
+            (700, "0"),
+        ):
+            history.append({"clock": clock, "value": value})
+            self.assertTrue(evaluate_at(clock)["severe"])
+
+        history.append({"clock": 760, "value": "0"})
+        self.assertFalse(evaluate_at(760)["severe"])
+
     def test_nvr_failed_http_is_problem(self):
         items = [
             item("NVR: ICMP ping"),

@@ -22,6 +22,57 @@ class ConfigurationError(ValueError):
     """خطای ساختار یا مقدار تنظیمات."""
 
 
+REPORT_CACHE_DEFAULTS = {
+    "enabled": True,
+    "max_rows": 60000,
+    "overlap_rows": 10000,
+    "shift_rows": 50000,
+    "live_refresh_seconds": 60,
+    "max_reports": 8,
+}
+
+
+def get_report_cache_config(config):
+    """تنظیمات کامل و معتبر Cache گزارش‌ها."""
+    if not isinstance(config, dict):
+        raise ConfigurationError("Configuration root must be an object.")
+
+    if "report_cache" not in config:
+        section = {}
+    else:
+        section = config["report_cache"]
+        if not isinstance(section, dict):
+            raise ConfigurationError("Invalid 'report_cache' section.")
+
+    result = dict(REPORT_CACHE_DEFAULTS)
+    result.update(section)
+
+    if not isinstance(result["enabled"], bool):
+        raise ConfigurationError("report_cache.enabled must be boolean.")
+
+    for key in (
+        "max_rows", "overlap_rows", "shift_rows",
+        "live_refresh_seconds", "max_reports",
+    ):
+        value = result[key]
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            raise ConfigurationError(
+                "report_cache.%s must be a positive integer." % key
+            )
+
+    if result["max_rows"] != result["overlap_rows"] + result["shift_rows"]:
+        raise ConfigurationError(
+            "report_cache.max_rows must equal overlap_rows + shift_rows."
+        )
+
+    if result["overlap_rows"] >= result["max_rows"]:
+        raise ConfigurationError(
+            "report_cache.overlap_rows must be less than max_rows."
+        )
+
+    return result
+
+
 def validate_config(config):
     if not isinstance(config, dict):
         raise ConfigurationError("Configuration root must be an object.")
@@ -161,5 +212,7 @@ def validate_config(config):
                 raise ConfigurationError(
                     "Enabled Bale configuration requires token and chat_id."
                 )
+
+    get_report_cache_config(config)
 
     return config

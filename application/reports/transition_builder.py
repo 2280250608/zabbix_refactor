@@ -26,7 +26,7 @@ def apply_router_dependency(selected_items, intervals_by_item):
         vehicle_id = str(item.get("_vehicle_id", ""))
         for interval in intervals_by_item.get(str(item["itemid"]), []):
             status = interval.get("status")
-            if status in ("problem", "unstable", "disconnected"):
+            if status in ("problem", "disconnected"):
                 outages_by_vehicle.setdefault(vehicle_id, []).append(
                     (int(interval["start"]), int(interval["end"]), status)
                 )

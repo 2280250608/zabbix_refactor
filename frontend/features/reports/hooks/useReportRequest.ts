@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiClient } from '../../../shared/types/api-client';
 
 interface ReportResponse<T> {
@@ -18,26 +18,39 @@ export function useReportRequest<T>(
   const [error, setError] = useState('');
   const [lastUpdated, setLastUpdated] = useState<number>();
   const [revision, setRevision] = useState(0);
-  const [requestKey, setRequestKey] = useState('');
+
+  const previousFilterKeyRef = useRef<string | null>(null);
+  const hasLoadedRef = useRef(false);
 
   const reload = useCallback(() => setRevision((value) => value + 1), []);
 
+  const filterParams = Object.keys(params).reduce<
+    Record<string, string | number | boolean>
+  >((result, key) => {
+    if (key !== 'page' && key !== 'page_size') {
+      result[key] = params[key];
+    }
+    return result;
+  }, {});
+
+  const filterKey = JSON.stringify([path, filterParams]);
+
   useEffect(() => {
     let active = true;
-    const currentKey = JSON.stringify([path, params]);
-    const filtersChanged = requestKey !== currentKey;
+    const filtersChanged = previousFilterKeyRef.current !== filterKey;
+    previousFilterKeyRef.current = filterKey;
 
     if (filtersChanged) {
-      setRequestKey(currentKey);
+      hasLoadedRef.current = false;
       setRows([]);
       setResponse(null);
       setLastUpdated(undefined);
       setLoading(true);
       setRefreshing(false);
-    } else if (lastUpdated === undefined) {
-      setLoading(true);
-    } else {
+    } else if (hasLoadedRef.current) {
       setRefreshing(true);
+    } else {
+      setLoading(true);
     }
 
     setError('');
@@ -54,11 +67,14 @@ export function useReportRequest<T>(
           setRows(result.rows);
           setResponse(result);
           setLastUpdated(Math.floor(Date.now() / 1000));
+          hasLoadedRef.current = true;
         }
       } catch (err) {
         if (active) {
-          setRows([]);
-          setResponse(null);
+          if (filtersChanged) {
+            setRows([]);
+            setResponse(null);
+          }
           setError(err instanceof Error ? err.message : 'دریافت گزارش ناموفق بود.');
         }
       } finally {
@@ -74,7 +90,7 @@ export function useReportRequest<T>(
     return () => {
       active = false;
     };
-  }, [client, path, params, revision]);
+  }, [client, path, params, filterKey, revision]);
 
   return { rows, response, loading, refreshing, error, lastUpdated, reload };
 }

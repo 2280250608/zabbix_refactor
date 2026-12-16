@@ -12,22 +12,10 @@ interface DetailsContextValue {
 const DetailsContext = createContext<DetailsContextValue | null>(null);
 
 import { normalizeStatus, statusLabel } from '../../../shared/utils/status';
+import { formatDateTime } from '../../../shared/utils/format-time';
 
 
 
-function formatDate(value: unknown): string {
-  if (value === null || value === undefined || value === '') {
-    return 'داده در دسترس نیست';
-  }
-
-  const date = typeof value === 'number' || /^\d+(\.\d+)?$/.test(String(value))
-    ? new Date(Number(value) * 1000)
-    : new Date(String(value));
-
-  return Number.isNaN(date.getTime())
-    ? 'داده در دسترس نیست'
-    : date.toLocaleString('fa-IR');
-}
 
 function StatusPill({ value }: { value?: unknown }) {
   const status = normalizeStatus(value);
@@ -110,6 +98,17 @@ function EquipmentGrid({ equipment }: { equipment: Vehicle['equipment'] }) {
         <EquipmentCard title="روتر MikroTik" icon="⌁" status={router.status}>
           <CheckRow title="دسترسی SNMP" item={router.checks?.snmp} />
           <CheckRow title="Ping روتر" item={router.checks?.ping} />
+          {router.severe_network_instability?.severe && (
+            <div className="check-row">
+              <span>ناپایداری شدید شبکه</span>
+              <span className="problem-label">
+                تشخیص داده شد
+                {' · '}
+                {router.severe_network_instability.transitions.toLocaleString('fa-IR')}
+                {' تغییر وضعیت'}
+              </span>
+            </div>
+          )}
           <div className="check-row">
             <span>میزان ازدست‌رفتن بسته‌ها</span>
             <span>{metricText(router.metrics?.icmp_loss)}</span>
@@ -266,7 +265,7 @@ export function VehicleDetailsProvider({ children, client }: { children: ReactNo
               <div className="vehicle-modal-heading">
                 <h2 id="vehicle-detail-title">خودرو {selected.vehicle_id}</h2>
                 <span>
-                  آخرین ارزیابی سلامت: {formatDate(health?.calculated_at)}
+                  آخرین ارزیابی سلامت: {formatDateTime(health?.calculated_at)}
                 </span>
               </div>
               <div className="vehicle-modal-actions">

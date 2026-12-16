@@ -53,17 +53,14 @@ function Health3DChart({ distribution, total, noData }: {
 }) {
   const [rotation, setRotation] = useState(-90);
   const [hovered, setHovered] = useState<HealthSlice | null>(null);
-  const [isPointerOver, setIsPointerOver] = useState(false);
 
   useEffect(() => {
-    if (!isPointerOver) return;
-
     const timer = window.setInterval(() => {
       setRotation(current => (current + 0.6) % 360);
     }, 30);
 
     return () => window.clearInterval(timer);
-  }, [isPointerOver]);
+  }, []);
   const denominator = distribution.reduce((sum, item) => sum + item.value, 0) || 1;
   let cursor = 0;
 
@@ -73,6 +70,12 @@ function Health3DChart({ distribution, total, noData }: {
     cursor = end;
     return { ...item, start, end };
   }).filter(item => item.value > 0);
+
+  // Fixed ray at -90deg selects the health slice passing beneath it.
+  const indicatorAngle = ((-90 - rotation) % 360 + 360) % 360;
+  const activeSlice = slices.find(slice =>
+    indicatorAngle >= slice.start && indicatorAngle < slice.end
+  ) ?? slices[slices.length - 1] ?? null;
 
   const noDataColor = '#55b8e8';
   const noDataRatio = total > 0 ? Math.min(noData, total) / total : 0;
@@ -97,11 +100,7 @@ function Health3DChart({ distribution, total, noData }: {
         viewBox="0 0 300 225"
         role="img"
         aria-label={`نمودار سه‌بعدی سلامت ${total} خودرو`}
-        onPointerEnter={() => setIsPointerOver(true)}
-        onPointerLeave={() => {
-          setIsPointerOver(false);
-          setHovered(null);
-        }}
+        onPointerLeave={() => setHovered(null)}
       >
         <defs>
           <filter id="health3d-shadow" x="-30%" y="-30%" width="160%" height="180%">
@@ -185,14 +184,18 @@ function Health3DChart({ distribution, total, noData }: {
           );
         })}
 
+        <line x1="150" y1="104" x2="150" y2="23" stroke="rgba(255,255,255,.9)" strokeWidth="1.5" strokeDasharray="3 3" pointerEvents="none" />
+        <circle cx="150" cy="27" r="3" fill="#fff" stroke="#17283a" strokeWidth="1" pointerEvents="none" />
         <ellipse cx="150" cy="104" rx="58" ry="32" fill="#101b2a" stroke="rgba(255,255,255,.16)" />
         <text x="150" y="101" textAnchor="middle" className="health3d-total">
-          {total.toLocaleString('fa-IR')}
+          {activeSlice ? `${(activeSlice.value / denominator * 100).toLocaleString('fa-IR', { maximumFractionDigits: 1 })}٪` : '—'}
         </text>
-        <text x="150" y="118" textAnchor="middle" className="health3d-caption">خودرو</text>
+        <text x="150" y="118" textAnchor="middle" className="health3d-caption">
+          {activeSlice?.label ?? 'بدون بخش'}
+        </text>
       </svg>
 
-      <div className="health3d-hint">رینگ داخلی: وضعیت سلامت | رینگ بیرونی: بدون داده — برای چرخش، نشانگر را روی نمودار قرار دهید</div>
+      <div className="health3d-hint">رینگ داخلی: وضعیت سلامت | رینگ بیرونی: بدون داده — چرخش خودکار</div>
       <div className="health3d-tooltip" aria-live="polite">
         {hovered ? (
           <>
@@ -234,12 +237,23 @@ export function DashboardPage({
   const unstable = counts?.unstable || 0;
   const noData = (counts?.healthy_without_data ?? 0) + (counts?.problem_without_data ?? 0);
 
+  const isInPingUnstableGroup = (vehicle: Vehicle) =>
+    isPingUnstable(vehicle) ||
+    vehicle.equipment.router?.severe_network_instability?.severe === true;
+
+  const pingUnstableCount = fleet?.vehicles.filter(isInPingUnstableGroup).length || 0;
+
+  const remainingCount = (status: Vehicle['health']['status']) =>
+    fleet?.vehicles.filter(
+      (vehicle) => vehicle.health.status === status && !isInPingUnstableGroup(vehicle)
+    ).length || 0;
+
   const distribution: HealthSlice[] = [
-    { label: 'سالم', value: healthy, color: '#29c58a' },
-    { label: 'دارای مشکل', value: problem, color: '#f06b76' },
-    { label: 'پینگ ناپایدار', value: unstable, color: '#a78bfa' },
-    { label: 'نامشخص', value: unknown, color: '#8294aa' },
-    { label: 'قطع ارتباط', value: disconnected, color: '#eab75b' },
+    { label: 'سالم', value: remainingCount('healthy'), color: '#29c58a' },
+    { label: 'دارای مشکل', value: remainingCount('problem'), color: '#f06b76' },
+    { label: 'پینگ ناپایدار', value: pingUnstableCount, color: '#a78bfa' },
+    { label: 'نامشخص', value: remainingCount('unknown'), color: '#8294aa' },
+    { label: 'قطع ارتباط', value: remainingCount('disconnected'), color: '#eab75b' },
   ];
 
 
@@ -250,7 +264,8 @@ export function DashboardPage({
     (vehicle) =>
       vehicle.health.status !== 'healthy' ||
       hasNoData(vehicle) ||
-      isPingUnstable(vehicle)
+      isPingUnstable(vehicle) ||
+      vehicle.equipment.router?.severe_network_instability?.severe === true
   ) || [];
   const attentionPageSize = 7;
   const attentionTotalPages = Math.max(1, Math.ceil(attentionVehicles.length / attentionPageSize));
@@ -312,7 +327,17 @@ export function DashboardPage({
             ]}
           />
           <Metric label="قطع ارتباط" value={disconnected} tone="warning" formatValue={formatMetricValue} icon="!" hint="عدم پاسخ‌گویی روتر" />
-          <Metric label="پینگ ناپایدار" value={unstable} tone="info" formatValue={formatMetricValue} icon="≈" hint="افت یا نوسان بسته‌های Ping" />
+          <Metric
+            label="پینگ ناپایدار"
+            value={unstable}
+            tone="info"
+            formatValue={formatMetricValue}
+            icon="≈"
+            breakdown={[
+              { label: 'شدید', value: counts?.unstable_severe ?? 0, color: '#f06b76' },
+              { label: 'جزئی', value: counts?.unstable_partial ?? 0, color: '#a78bfa' },
+            ]}
+          />
         </div>
 
         <div className="legacy-kpi-divider" aria-hidden="true" />

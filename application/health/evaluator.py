@@ -6,6 +6,7 @@
 """
 
 from datetime import datetime
+import time
 
 from application.health.evaluators.router import RouterEvaluator
 from application.health.evaluators.nvr import NVREvaluator
@@ -23,7 +24,7 @@ class HealthEvaluator:
         self.nvr = NVREvaluator()
         self.cameras = CameraEvaluator()
         self.wifi = WiFiEvaluator()
-        self.clock = clock
+        self.clock = clock or time.time
 
     @staticmethod
     def _mark_downstream_unknown(equipment, router_status="disconnected"):
@@ -79,6 +80,8 @@ class HealthEvaluator:
         severity = int(health.get("problem_severity_threshold", 2))
         timeout = int(health.get("data_timeout", 180))
 
+        evaluation_time = float(self.clock())
+
         host = self.repository.get_host(host_id)
         triggers = self.repository.get_active_triggers(host_id, severity)
         items = self.repository.get_host_items(host_id)
@@ -91,7 +94,8 @@ class HealthEvaluator:
 
         if router_config.get("enabled", False):
             router_result = self.router.evaluate(
-                items, triggers, router_config, timeout, severity
+                items, triggers, router_config, timeout, severity,
+                now=evaluation_time
             )
             disconnected = router_result["status"] == "disconnected"
             unstable = router_result["status"] == "unstable"
@@ -112,7 +116,8 @@ class HealthEvaluator:
             wifi_config = router_config.get("wifi", {})
             if wifi_config.get("enabled", False):
                 wifi_result, wifi_problems = self.wifi.evaluate(
-                    items, router_config, timeout, severity
+                    items, router_config, timeout, severity,
+                    now=evaluation_time
                 )
                 equipment["wifi"] = wifi_result
                 if (
@@ -131,7 +136,8 @@ class HealthEvaluator:
         nvr_config = rules.get("nvr", {})
         if nvr_config.get("enabled", False):
             result, nvr_problems = self.nvr.evaluate(
-                items, triggers, nvr_config, timeout, severity
+                items, triggers, nvr_config, timeout, severity,
+                now=evaluation_time
             )
             equipment["nvr"] = result
             if (
@@ -146,7 +152,8 @@ class HealthEvaluator:
         camera_config = rules.get("cameras", {})
         if camera_config.get("enabled", False):
             result, camera_problems = self.cameras.evaluate(
-                items, camera_config, timeout, severity
+                items, camera_config, timeout, severity,
+                now=evaluation_time
             )
             equipment["cameras"] = result
             if (
@@ -156,9 +163,8 @@ class HealthEvaluator:
             ):
                 problems.extend(camera_problems)
                 if result["status"] == "unknown":
-                    add_unknown(
-                        unknowns, "Camera monitoring data is insufficient."
-                    )
+                    for reason in result.get("unknowns", []):
+                        add_unknown(unknowns, reason)
 
         for name in ("board", "pos"):
             item_config = rules.get(name, {})
@@ -188,9 +194,9 @@ class HealthEvaluator:
             router_unstable=unstable
         )
 
-        calculated_at = (
-            datetime.now().astimezone().isoformat()
-        )
+        calculated_at = datetime.fromtimestamp(
+            evaluation_time
+        ).astimezone().isoformat()
 
         return {
             "host_id": str(host_id),

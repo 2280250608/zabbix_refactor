@@ -12,7 +12,7 @@ from application.health.evaluators.base import (
 
 
 class CameraEvaluator:
-    def evaluate(self, items, config, default_timeout, severity):
+    def evaluate(self, items, config, default_timeout, severity, now=None):
         timeout = int(config.get("data_timeout", default_timeout))
         minimum = int(config.get("minimum_healthy", 3))
         count = int(config.get("count", 3))
@@ -31,8 +31,8 @@ class CameraEvaluator:
             snapshot = find_item(items, worker_snapshot_name)
 
 
-            ping_fresh = is_data_fresh(ping, timeout)
-            snapshot_fresh = is_data_fresh(snapshot, timeout)
+            ping_fresh = is_data_fresh(ping, timeout, now)
+            snapshot_fresh = is_data_fresh(snapshot, timeout, now)
             ping_failed = ping_fresh and not value_is_one(ping)
             snapshot_failed = snapshot_fresh and not value_is_one(snapshot)
 
