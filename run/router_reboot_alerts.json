@@ -76,9 +76,9 @@
       "last_boot_timestamp": 1797647630,
       "last_overnight_alert_boot": null,
       "last_reboot_alert_boot": 1795316998,
-      "last_sample_clock": 1797673960,
+      "last_sample_clock": 1797674226,
       "last_sample_itemid": "48238",
-      "last_sample_uptime": 26330,
+      "last_sample_uptime": 26596,
       "pending_alerts": {
         "reboot": {
           "boot_timestamp": 1795598697,
