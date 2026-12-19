@@ -1,24 +1,4 @@
 # -*- coding: utf-8 -*-
-"""
-مسئولیت: ساخت و تجمیع وابستگی‌های مشترک لایه Application.
-
-وظایف:
-- ساخت یک ZabbixClient مشترک برای Repositoryهای Zabbix
-- ساخت سرویس تأیید هشدارهای Reboot و Overnight
-- اتصال Repositoryهای Host، Trigger و Event
-- اتصال Outbox پایدار، Audit و Trapper Sender
-
-وابستگی‌ها:
-- تنظیمات مرکزی پروژه
-- Repositoryهای زیرساخت Zabbix و Persistence
-- AlertAcknowledgementService
-
-محدودیت‌ها:
-- ساخت سرویس به‌تنهایی هیچ درخواست شبکه‌ای اجرا نمی‌کند.
-- هیچ Eventای را تأیید نمی‌کند.
-- هیچ مقداری به Trapper ارسال نمی‌کند.
-- مدیریت چرخه عمر HTTP و Worker خارج از مسئولیت این فایل است.
-"""
 
 from pathlib import Path
 
