@@ -102,33 +102,46 @@
 
 Repositoryهای Zabbix با Client ساخته‌شده یا تزریق‌شده کار می‌کنند.
 
-### ۷.۳. سرویس‌های Application
+### ۷.۳. سرویس‌های ساخته‌شده و وابستگی‌های داخلی
 
-این فایل سرویس‌های زیر را می‌سازد یا وابستگی‌های آن‌ها را فراهم می‌کند:
+سرویس‌های این فایل از نظر نقش و نحوه دسترسی به سه گروه تقسیم می‌شوند.
 
-- `AlertAcknowledgementService`
-- `ReportService`
-- `FleetService`
-- `AlertsHistoryService`
-- `HealthService`
-- `NotificationService`
-- `VehicleNotificationService`
-- `VehicleProblemService`
-- `VehicleManagementService`
+**الف) سرویس‌های اصلی ساخته‌شده**
 
-منطق داخلی این سرویس‌ها در فایل‌های خودشان قرار دارد.
+| سرویس | محل ساخت | توضیح |
+|---|---|---|
+| `AlertAcknowledgementService` | `build_acknowledgement_service` | سرویس تأیید هشدار |
+| `ReportService` | `build_report_service` | سرویس گزارش |
+| `FleetService` | `build_fleet_service` | سرویس ناوگان |
+| `AlertsHistoryService` | `build_http_services` | سرویس تاریخچه هشدارها |
+| `VehicleNotificationService` | `build_http_services` | سرویس اعلان خودرو؛ مشروط به فعال بودن Bale |
+| `VehicleManagementService` | `build_http_services` | سرویس مدیریت خودرو؛ با فراخوانی متد `build` |
 
-### ۷.۴. اجزای اعلان
+**ب) سرویس‌های داخلی و وابستگی‌های Application**
+
+| سرویس | محل ساخت | نحوه استفاده |
+|---|---|---|
+| `HealthService` | `build_fleet_service` | به `FleetService` تزریق می‌شود و مستقلاً در خروجی تابع برگردانده نمی‌شود. |
+| `NotificationService` | `build_http_services` | در صورت فعال بودن Bale ساخته و به `VehicleNotificationService` تزریق می‌شود. |
+| `VehicleProblemService` | `build_http_services` | در صورت فعال بودن Bale ساخته و به `VehicleNotificationService` تزریق می‌شود. |
+
+**ج) قرارداد خروجی**
+
+`build_http_services` یک Tuple شش‌عضوی برمی‌گرداند. `HealthService`، `NotificationService` و `VehicleProblemService` عضو مستقل این Tuple نیستند.
+
+منطق داخلی سرویس‌ها در فایل‌های مربوط به خودشان قرار دارد. مسئولیت این فایل ساخت و اتصال آن‌هاست.
+
+### ۷.۴. اجزای زنجیره اعلان
 
 | وابستگی | نقش |
 |---|---|
 | `BaleProvider` | فراهم‌کردن ارائه‌دهنده ارتباط با Bale |
-| `NotificationAudit` | رابط ممیزی عملیات اعلان |
-| `VehicleProblemService` | آماده‌سازی سرویس بررسی مشکلات خودرو |
-| `VehicleNotificationService` | اتصال سرویس اعلان به ناوگان |
+| `NotificationAudit` | اتصال ممیزی عملیات اعلان |
+| `NotificationService` | سرویس کاربردی ارسال اعلان |
+| `VehicleProblemService` | آماده‌سازی اطلاعات مشکلات خودرو |
+| `VehicleNotificationService` | اتصال بررسی مشکلات خودرو، سرویس اعلان و سرویس ناوگان |
 
-ساخت زنجیره اعلان در این فایل شرطی است و به تنظیمات Bale وابسته است.
-
+ساخت زنجیره اعلان در این فایل شرطی است و به تنظیمات Bale وابسته است. در صورت غیرفعال بودن Bale، این زنجیره ساخته نمی‌شود.
 ## ۸. ریشه پروژه و مسیرهای ذخیره‌سازی
 
 ### ۸.۱. ثابت `PROJECT_ROOT`
@@ -324,12 +337,13 @@ Repositoryهای Zabbix با Client ساخته‌شده یا تزریق‌شده
 
 ### ۱۳.۱. آزمون‌پذیری
 
-پارامترهای `config` و `client` در سه سازنده مستقل امکان تزریق وابستگی را فراهم می‌کنند.
+سه تابع `build_acknowledgement_service`، `build_report_service` و `build_fleet_service` پارامترهای اختیاری `config` و `client` دارند؛ بنابراین در آزمون‌ها می‌توان تنظیمات و Client جایگزین را مستقیماً به آن‌ها تزریق کرد.
 
-در آزمون‌ها می‌توان به‌جای بارگذاری تنظیمات واقعی یا ساخت Client واقعی، نمونه‌های جایگزین تزریق کرد.
+در صورت ارسال‌نشدن `config`، تنظیمات با `load_config()` بارگذاری می‌شود و در صورت ارسال‌نشدن `client`، Client جدید ساخته می‌شود.
 
-برای `build_http_services` امکان تزریق مستقیم Client وجود ندارد؛ این تابع Client را خودش می‌سازد. بنابراین آزمون آن باید ساخت Client و وابستگی‌های مرتبط را کنترل یا جایگزین کند.
+`build_http_services` فقط پارامتر `config` را می‌پذیرد و `ZabbixClient` را داخل خودش می‌سازد؛ امکان تزریق مستقیم Client به این تابع وجود ندارد. بنابراین آزمون آن باید ساخت Client و وابستگی‌های مرتبط را کنترل یا جایگزین کند.
 
+توجه: `VehicleManagementService.build` در داخل `build_http_services` با دریافت `config`، `client` و `fleet_service` فراخوانی می‌شود؛ این موضوع به معنی امکان تزریق مستقیم Client به خود `build_http_services` نیست.
 ### ۱۳.۲. هنگام تغییر سازنده‌ها
 
 در تغییر هر تابع موارد زیر بررسی شوند:
