@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 
 from application.reports.failure_trend import build_failure_trend
 from application.reports.health_report import HealthReportService
+from application.reports.report_cache import TTLReportCache
 
 
 ROUTER_STARTUP_HISTORY_DAYS = 7
@@ -38,6 +39,12 @@ class ReportService:
         self._startup_cache_lock = threading.RLock()
         self._startup_cache_expires = 0
         self._startup_cache_events = []
+        self._failure_trend_cache = TTLReportCache(
+            ttl_seconds=60,
+            max_entries=1,
+            max_rows=60000,
+        )
+        self._failure_trend_cache_lock = threading.RLock()
 
         self.host_repository = host_repository
         self.report_repository = report_repository
@@ -223,7 +230,7 @@ class ReportService:
         return self.health_report.get_status_segment_report(params)
 
     def get_failure_trend(self):
-        """روند هفت‌روزه خرابی‌ها را تولید می‌کند."""
+        """روند هفت‌روزه خرابی‌ها را با کش کوتاه‌مدت تولید می‌کند."""
         now = int(self.clock())
         today = datetime.fromtimestamp(now).date()
         start = datetime.combine(
@@ -231,12 +238,19 @@ class ReportService:
             datetime.min.time(),
         )
         start_ts = int(start.timestamp())
+        cache_key = "failure-trend:{}:{}".format(start_ts, now // 60)
 
-        report = self.health_report.get_failure_trend_report(
-            start_ts, now
-        )
-        return build_failure_trend(report, now)
+        with self._failure_trend_cache_lock:
+            cached = self._failure_trend_cache.get(cache_key)
+            if cached is not None:
+                return cached
 
+            report = self.health_report.get_failure_trend_report(
+                start_ts, now
+            )
+            result = build_failure_trend(report, now)
+            self._failure_trend_cache.set(cache_key, result)
+            return result
 
     @staticmethod
     def _parse_startup_report_time(value):

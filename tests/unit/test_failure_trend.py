@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 
 import unittest
+import time
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import Mock
 from datetime import datetime, timedelta
 
@@ -316,6 +318,60 @@ class FailureTrendTests(unittest.TestCase):
         self.assertEqual(result["problem_events"], 0)
         self.assertEqual(result["open_problems"], 0)
         self.assertEqual(result["days"][-1]["problem_equipment"], 0)
+
+
+    def test_failure_trend_cache_is_reused(self):
+        service = ReportService(None, None, clock=lambda: self.now)
+        report_mock = Mock(return_value={
+            "rows": [],
+            "vehicle_options": [],
+            "truncated": False,
+        })
+        service.health_report.get_failure_trend_report = report_mock
+
+        first = service.get_failure_trend()
+        second = service.get_failure_trend()
+
+        report_mock.assert_called_once()
+        self.assertEqual(first, second)
+
+    def test_failure_trend_cache_expires_after_sixty_seconds(self):
+        service = ReportService(None, None, clock=lambda: self.now)
+        report_mock = Mock(return_value={
+            "rows": [],
+            "vehicle_options": [],
+            "truncated": False,
+        })
+        service.health_report.get_failure_trend_report = report_mock
+
+        cache_time = [100.0]
+        service._failure_trend_cache.clock = lambda: cache_time[0]
+
+        service.get_failure_trend()
+        cache_time[0] = 161.0
+        service.get_failure_trend()
+
+        self.assertEqual(report_mock.call_count, 2)
+
+    def test_concurrent_failure_trend_requests_compute_once(self):
+        service = ReportService(None, None, clock=lambda: self.now)
+        report_mock = Mock(side_effect=lambda start, end: (
+            time.sleep(0.05) or {
+                "rows": [],
+                "vehicle_options": [],
+                "truncated": False,
+            }
+        ))
+        service.health_report.get_failure_trend_report = report_mock
+
+        with ThreadPoolExecutor(max_workers=6) as executor:
+            results = list(executor.map(
+                lambda _: service.get_failure_trend(),
+                range(6),
+            ))
+
+        report_mock.assert_called_once()
+        self.assertTrue(all(result == results[0] for result in results))
 
 
 if __name__ == "__main__":

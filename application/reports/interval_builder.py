@@ -61,13 +61,18 @@ def duration_text(seconds):
 
 
 
-def _next_confirmed_status(segments, index):
-    """وضعیت معتبر بعدی را پیدا می‌کند؛ unknown پایان رخداد نیست."""
-    for segment in segments[index + 1:]:
-        status = segment["status"]
+def _next_confirmed_statuses(segments):
+    """وضعیت معتبر بعدی هر segment را با یک پیمایش معکوس می‌سازد."""
+    next_statuses = [None] * len(segments)
+    next_confirmed = None
+
+    for index in range(len(segments) - 1, -1, -1):
+        next_statuses[index] = next_confirmed
+        status = segments[index]["status"]
         if status != "unknown":
-            return status
-    return None
+            next_confirmed = status
+
+    return next_statuses
 
 
 def build_intervals(item, equipment, label, start, end, baseline, records):
@@ -170,10 +175,11 @@ def build_intervals(item, equipment, label, start, end, baseline, records):
                 segment["initial_failure_time"] = initial_failure_clock
                 break
 
+    next_statuses = _next_confirmed_statuses(segments)
     rows = []
     for index, segment in enumerate(segments):
         status = segment["status"]
-        next_status = _next_confirmed_status(segments, index)
+        next_status = next_statuses[index]
 
         if status != "problem":
             failure_state = ""
@@ -357,11 +363,12 @@ def build_first_record_intervals(
     if int(now) > valid_end:
         append_segment(valid_end, int(now), resolve_item_status(None, equipment, status_resolver))
 
+    next_statuses = _next_confirmed_statuses(segments)
     rows = []
 
     for index, segment in enumerate(segments):
         status = segment["status"]
-        next_status = _next_confirmed_status(segments, index)
+        next_status = next_statuses[index]
 
         if status != "problem":
             failure_state = ""
@@ -591,11 +598,12 @@ def build_range_intervals(
         segment_start = valid_end
         append_segment(end, resolve_item_status(None, equipment, status_resolver))
 
+    next_statuses = _next_confirmed_statuses(segments)
     rows = []
 
     for index, segment in enumerate(segments):
         status = segment["status"]
-        next_status = _next_confirmed_status(segments, index)
+        next_status = next_statuses[index]
 
         if status != "problem":
             failure_state = ""

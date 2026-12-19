@@ -18,6 +18,28 @@ class ZabbixRequestMetrics:
         self.history_records = 0
         self.selected_items = 0
         self.failed = False
+        self.phase_ms = {}
+        self.history_phase = None
+        self.history_stats = {
+            "baseline": {"calls": 0, "records": 0, "windows": 0, "splits": 0},
+            "range_history": {"calls": 0, "records": 0, "windows": 0, "splits": 0},
+        }
+
+    def record_phase(self, name, elapsed_ms):
+        self.phase_ms[name] = self.phase_ms.get(name, 0.0) + elapsed_ms
+
+    def record_history_response(self, record_count):
+        stats = self.history_stats.get(self.history_phase)
+        if stats is not None:
+            stats["calls"] += 1
+            stats["records"] += record_count
+
+    def record_history_window(self, split=False):
+        stats = self.history_stats.get(self.history_phase)
+        if stats is not None:
+            stats["windows"] += 1
+            if split:
+                stats["splits"] += 1
 
     def record_api_call(self, method, elapsed_ms):
         self.api_calls += 1
@@ -55,7 +77,10 @@ def track_api_call(function):
 
         started = perf_counter()
         try:
-            return function(self, method, *args, **kwargs)
+            result = function(self, method, *args, **kwargs)
+            if method == "history.get":
+                metrics.record_history_response(len(result or []))
+            return result
         finally:
             metrics.record_api_call(
                 method,

@@ -6,7 +6,7 @@
   flex-direction: column;
   min-width: 0;
   min-height: 145px;
-  overflow: hidden;
+  overflow: visible;
   padding: 16px 17px 14px;
   border: 1px solid var(--ui-border, #22334b);
   border-radius: 14px;
@@ -168,5 +168,83 @@
   .metric-card {
     transition: none !important;
     will-change: auto;
+  }
+}
+
+
+/* Vehicle codes overlay stays inside the metric card */
+.metric-card {
+  overflow: hidden;
+}
+
+.metric-card__vehicle-overlay {
+  position: absolute;
+  z-index: 5;
+  inset: 7px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 10px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--metric-color) 35%, #34465e);
+  border-radius: 9px;
+  background: rgba(12, 25, 42, .94);
+  color: #e8eef7;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .28);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 140ms ease, visibility 140ms ease;
+}
+
+.metric-card:hover .metric-card__vehicle-overlay,
+.metric-card:focus-within .metric-card__vehicle-overlay {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.metric-card__vehicle-overlay > strong {
+  flex: 0 0 auto;
+  font-size: 11px;
+}
+
+.metric-card__vehicle-codes {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  direction: ltr;
+}
+
+.metric-card__vehicle-code {
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: rgba(88, 166, 255, .16);
+  color: #c5dfff;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.metric-card__vehicle-code:hover {
+  filter: brightness(1.25);
+  outline: 1px solid currentColor;
+}
+
+.metric-card__vehicle-code:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+@media (hover: none) {
+  .metric-card__vehicle-overlay {
+    display: none;
   }
 }

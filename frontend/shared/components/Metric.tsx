@@ -14,6 +14,11 @@ export interface MetricBreakdownItem {
   color?: string;
 }
 
+export interface MetricVehicleCodeGroup {
+  codes: string[];
+  color: string;
+}
+
 export interface MetricProps {
   label: string;
   value: number;
@@ -24,6 +29,9 @@ export interface MetricProps {
   secondary?: MetricBreakdownItem;
   formatValue?: (value: number) => string;
   className?: string;
+  vehicleCodes?: string[];
+  vehicleCodeGroups?: MetricVehicleCodeGroup[];
+  onVehicleCodeClick?: (code: string) => void;
 }
 
 export function Metric({
@@ -36,6 +44,9 @@ export function Metric({
   secondary,
   formatValue = String,
   className,
+  vehicleCodes,
+  vehicleCodeGroups,
+  onVehicleCodeClick,
 }: MetricProps) {
   const classes = [
     'metric-card',
@@ -48,6 +59,43 @@ export function Metric({
     <article
       className={classes}
     >
+      {vehicleCodes && vehicleCodes.length > 0 && (
+        <div
+          className="metric-card__vehicle-overlay"
+          aria-label={`کد خودروها: ${vehicleCodes.length}`}
+          dir="rtl"
+        >
+          <strong>کد خودروها ({vehicleCodes.length.toLocaleString('fa-IR')})</strong>
+          <div className="metric-card__vehicle-codes" dir="ltr">
+            {vehicleCodeGroups?.length
+              ? vehicleCodeGroups.flatMap((group) =>
+                  group.codes.map((code) => (
+                    <button
+                      key={code}
+                      type="button"
+                      className="metric-card__vehicle-code"
+                      style={{ color: group.color, backgroundColor: `${group.color}20` }}
+                      onClick={() => onVehicleCodeClick?.(code)}
+                      disabled={!onVehicleCodeClick}
+                    >
+                      {code}
+                    </button>
+                  )),
+                )
+              : vehicleCodes.map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    className="metric-card__vehicle-code"
+                    onClick={() => onVehicleCodeClick?.(code)}
+                    disabled={!onVehicleCodeClick}
+                  >
+                    {code}
+                  </button>
+                ))}
+          </div>
+        </div>
+      )}
       <div className="metric-card__top">
         <span>{label}</span>
         <span className="metric-card__icon">{icon}</span>

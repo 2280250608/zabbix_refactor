@@ -11,7 +11,12 @@ import { isPingUnstable } from '../../../shared/utils/status';
 
 const formatMetricValue = (value: number) => value.toLocaleString('fa-IR');
 
-type HealthSlice = { label: string; value: number; color: string };
+type HealthSlice = {
+  label: string;
+  value: number;
+  color: string;
+  vehicleCodes: string[];
+};
 
 function ringPoints(start: number, end: number, rx: number, ry: number, inner: number, offset: number, step = 4) {
   const count = Math.max(2, Math.ceil(Math.abs(end - start) / step));
@@ -46,10 +51,11 @@ function visibleLowerArc(start: number, end: number, offset: number, rx: number,
   return polygonPath([...points, ...points.slice().reverse().map(([x, y]) => [x, y + depth])]);
 }
 
-function Health3DChart({ distribution, total, noData }: {
+function Health3DChart({ distribution, total, noData, noDataVehicleCodes }: {
   distribution: HealthSlice[];
   total: number;
   noData: number;
+  noDataVehicleCodes: string[];
 }) {
   const [rotation, setRotation] = useState(-90);
   const [hovered, setHovered] = useState<HealthSlice | null>(null);
@@ -144,6 +150,7 @@ function Health3DChart({ distribution, total, noData }: {
                 label: 'بدون داده',
                 value: noData,
                 color: noDataColor,
+                vehicleCodes: noDataVehicleCodes,
               })}
               onPointerLeave={() => setHovered(null)}
             >
@@ -202,6 +209,11 @@ function Health3DChart({ distribution, total, noData }: {
             <strong style={{ color: hovered.color }}>{hovered.label}</strong>
             <span>{hovered.value.toLocaleString('fa-IR')} خودرو</span>
             <small>{(hovered.value / denominator * 100).toLocaleString('fa-IR', { maximumFractionDigits: 1 })}٪ از ناوگان</small>
+            <div className="health3d-tooltip__codes" dir="ltr">
+              {hovered.vehicleCodes.length
+                ? hovered.vehicleCodes.join('، ')
+                : 'خودرویی در این دسته وجود ندارد'}
+            </div>
           </>
         ) : (
           <span>برای مشاهده جزئیات، روی یک بخش بروید</span>
@@ -241,7 +253,11 @@ export function DashboardPage({
     isPingUnstable(vehicle) ||
     vehicle.equipment.router?.severe_network_instability?.severe === true;
 
-  const pingUnstableCount = fleet?.vehicles.filter(isInPingUnstableGroup).length || 0;
+  const vehicles = fleet?.vehicles || [];
+  const codesFor = (predicate: (vehicle: Vehicle) => boolean) =>
+    vehicles.filter(predicate).map((vehicle) => vehicle.vehicle_id).sort();
+
+  const pingUnstableCount = vehicles.filter(isInPingUnstableGroup).length;
 
   const remainingCount = (status: Vehicle['health']['status']) =>
     fleet?.vehicles.filter(
@@ -249,17 +265,47 @@ export function DashboardPage({
     ).length || 0;
 
   const distribution: HealthSlice[] = [
-    { label: 'سالم', value: remainingCount('healthy'), color: '#29c58a' },
-    { label: 'دارای مشکل', value: remainingCount('problem'), color: '#f06b76' },
-    { label: 'پینگ ناپایدار', value: pingUnstableCount, color: '#a78bfa' },
-    { label: 'نامشخص', value: remainingCount('unknown'), color: '#8294aa' },
-    { label: 'قطع ارتباط', value: remainingCount('disconnected'), color: '#eab75b' },
+    {
+      label: 'سالم',
+      value: remainingCount('healthy'),
+      color: '#29c58a',
+      vehicleCodes: codesFor((v) => v.health.status === 'healthy' && !isInPingUnstableGroup(v)),
+    },
+    {
+      label: 'دارای مشکل',
+      value: remainingCount('problem'),
+      color: '#f06b76',
+      vehicleCodes: codesFor((v) => v.health.status === 'problem' && !isInPingUnstableGroup(v)),
+    },
+    {
+      label: 'پینگ ناپایدار',
+      value: pingUnstableCount,
+      color: '#a78bfa',
+      vehicleCodes: codesFor(isInPingUnstableGroup),
+    },
+    {
+      label: 'نامشخص',
+      value: remainingCount('unknown'),
+      color: '#8294aa',
+      vehicleCodes: codesFor((v) => v.health.status === 'unknown' && !isInPingUnstableGroup(v)),
+    },
+    {
+      label: 'قطع ارتباط',
+      value: remainingCount('disconnected'),
+      color: '#eab75b',
+      vehicleCodes: codesFor((v) => v.health.status === 'disconnected' && !isInPingUnstableGroup(v)),
+    },
   ];
 
 
   const hasNoData = (vehicle: Vehicle) =>
     vehicle.equipment.router?.checks?.snmp?.status !== 'healthy';
 
+  const problemCodes = codesFor((v) => v.health.status === 'problem');
+  const disconnectedCodes = codesFor((v) => v.health.status === 'disconnected');
+  const noDataCodes = codesFor((v) =>
+    (v.health.status === 'healthy' || v.health.status === 'problem') && hasNoData(v)
+  );
   const attentionVehicles = fleet?.vehicles.filter(
     (vehicle) =>
       vehicle.health.status !== 'healthy' ||
@@ -317,6 +363,11 @@ export function DashboardPage({
           <Metric
             label="دارای مشکل"
             value={problem}
+            vehicleCodes={problemCodes}
+            onVehicleCodeClick={(code) => {
+              const vehicle = vehicles.find((item) => item.vehicle_id === code);
+              if (vehicle) openVehicleDetails(vehicle);
+            }}
             tone="danger"
             formatValue={formatMetricValue}
             icon="!"
@@ -326,10 +377,42 @@ export function DashboardPage({
               { label: 'بدون داده', value: counts?.problem_without_data ?? 0 },
             ]}
           />
-          <Metric label="قطع ارتباط" value={disconnected} tone="warning" formatValue={formatMetricValue} icon="!" hint="عدم پاسخ‌گویی روتر" />
+          <Metric
+            label="قطع ارتباط"
+            value={disconnected}
+            tone="warning"
+            formatValue={formatMetricValue}
+            icon="!"
+            hint="عدم پاسخ‌گویی روتر"
+            vehicleCodes={disconnectedCodes}
+            onVehicleCodeClick={(code) => {
+              const vehicle = vehicles.find((item) => item.vehicle_id === code);
+              if (vehicle) openVehicleDetails(vehicle);
+            }}
+          />
           <Metric
             label="پینگ ناپایدار"
             value={unstable}
+            vehicleCodes={codesFor(isInPingUnstableGroup)}
+            onVehicleCodeClick={(code) => {
+              const vehicle = vehicles.find((item) => item.vehicle_id === code);
+              if (vehicle) openVehicleDetails(vehicle);
+            }}
+            vehicleCodeGroups={[
+              {
+                codes: codesFor((v) =>
+                  v.equipment.router?.severe_network_instability?.severe === true
+                ),
+                color: '#f06b76',
+              },
+              {
+                codes: codesFor((v) =>
+                  isInPingUnstableGroup(v) &&
+                  v.equipment.router?.severe_network_instability?.severe !== true
+                ),
+                color: '#a78bfa',
+              },
+            ]}
             tone="info"
             formatValue={formatMetricValue}
             icon="≈"
@@ -362,10 +445,11 @@ export function DashboardPage({
               distribution={distribution}
               total={total}
               noData={noData}
+              noDataVehicleCodes={noDataCodes}
             />
             <div className="health-legend">
               {distribution.map((item) => (
-                <div className="health-legend__item" key={item.label}>
+                <div className="health-legend__item" key={item.label} title={item.vehicleCodes.join(', ')}>
                   <span><i style={{ background: item.color }} />{item.label}</span>
                   <strong>{item.value.toLocaleString('fa-IR')}</strong>
                 </div>

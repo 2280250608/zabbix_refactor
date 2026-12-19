@@ -20,6 +20,8 @@
 
 from infrastructure.zabbix.client import ZabbixClient
 from infrastructure.zabbix.exceptions import ZabbixResponseError
+from time import perf_counter
+from infrastructure.zabbix.request_metrics import get_active_metrics
 
 
 class ReportRepository:
@@ -237,6 +239,9 @@ class ReportRepository:
 
         while pending:
             window_start, window_end = pending.pop(0)
+            metrics = get_active_metrics()
+            if metrics is not None:
+                metrics.record_history_window()
             window_records = []
             saturated = False
 
@@ -267,6 +272,8 @@ class ReportRepository:
 
             # در صورت اشباع، نتایج تلاش فعلی تحویل داده نمی‌شوند.
             if saturated and window_start < window_end:
+                if metrics is not None:
+                    metrics.record_history_window(split=True)
                 midpoint = (window_start + window_end) // 2
 
                 # درج در ابتدای صف، با حفظ ترتیب زمانی.
@@ -367,6 +374,9 @@ class ReportRepository:
 
             while pending:
                 window_start, window_end = pending.pop(0)
+                metrics = get_active_metrics()
+                if metrics is not None:
+                    metrics.record_history_window()
 
                 result = self.get_history(
                     item_ids=batch_ids,
@@ -379,6 +389,8 @@ class ReportRepository:
 
                 if len(result) >= limit:
                     if window_start < window_end:
+                        if metrics is not None:
+                            metrics.record_history_window(split=True)
                         midpoint = (window_start + window_end) // 2
                         pending.insert(0, (midpoint + 1, window_end))
                         pending.insert(0, (window_start, midpoint))
@@ -721,6 +733,10 @@ class ReportRepository:
         baseline_by_item = {}
         truncated = False
 
+        metrics = get_active_metrics()
+        phase_started = perf_counter()
+        if metrics is not None:
+            metrics.history_phase = "baseline"
         # Baseline نامحدود با جست‌وجوی گروهی و تدریجی دریافت می‌شود.
         if start > 0 and baseline_window is None:
             baseline_by_item, baseline_truncated = (
@@ -730,9 +746,14 @@ class ReportRepository:
                 )
             )
             truncated = truncated or baseline_truncated
+        if metrics is not None:
+            metrics.record_phase("baseline", (perf_counter() - phase_started) * 1000)
 
         # در حالت Baseline محدود، Baseline و بازه اصلی در یک خواندن
         # پیوسته دریافت می‌شوند؛ سپس در حافظه از هم تفکیک می‌شوند.
+        if metrics is not None:
+            metrics.history_phase = "range_history"
+        phase_started = perf_counter()
         for history_type, item_ids in ids_by_type.items():
             history_start = start
             if start > 0 and baseline_window is not None:
@@ -767,6 +788,13 @@ class ReportRepository:
                     continue
 
                 records_by_item[item_id].append((clock, value))
+
+        if metrics is not None:
+            metrics.history_records = sum(
+                len(records) for records in records_by_item.values()
+            )
+            metrics.history_phase = None
+            metrics.record_phase("range_history", (perf_counter() - phase_started) * 1000)
 
         for item_id in records_by_item:
             records_by_item[item_id].sort(

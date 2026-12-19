@@ -470,6 +470,59 @@ class HealthReportService:
 
 
     def get_failure_trend_report(self, start, end):
+        """اجرای گزارش روند همراه با ثبت زمان مراحل و درخواست‌های Zabbix."""
+        started = time.perf_counter()
+        result = None
+        with collect_api_metrics() as metrics:
+            try:
+                result = self._build_failure_trend_report(start, end)
+            except Exception as error:
+                metrics.failed = True
+                logger.exception(
+                    "failure_trend failed: error_type=%s error=%s",
+                    type(error).__name__,
+                    error,
+                )
+                raise
+            finally:
+                methods = ",".join(
+                    "%s:%s" % (name, count)
+                    for name, count in sorted(metrics.api_methods.items())
+                ) or "-"
+                history_stats = metrics.history_stats
+                logger.info(
+                    "failure_trend total_ms=%.1f api_calls=%d "
+                    "api_ms=%.1f api_methods=%s phases_ms=%s "
+                    "baseline_stats=%s range_history_stats=%s "
+                    "selected_items=%d history_records=%d rows=%d "
+                    "truncated=%s failed=%s",
+                    (time.perf_counter() - started) * 1000,
+                    metrics.api_calls,
+                    metrics.api_time_ms,
+                    methods,
+                    ",".join(
+                        "%s:%.1f" % (name, elapsed)
+                        for name, elapsed in sorted(metrics.phase_ms.items())
+                    ) or "-",
+                    ",".join(
+                        "%s:%d" % (key, value)
+                        for key, value in history_stats["baseline"].items()
+                    ),
+                    ",".join(
+                        "%s:%d" % (key, value)
+                        for key, value in history_stats["range_history"].items()
+                    ),
+                    metrics.selected_items,
+                    metrics.history_records,
+                    len(result.get("rows", []))
+                    if isinstance(result, dict) else 0,
+                    result.get("truncated", False)
+                    if isinstance(result, dict) else False,
+                    metrics.failed,
+                )
+        return result
+
+    def _build_failure_trend_report(self, start, end):
         """ساخت گزارش روند با History محدود و Baseline مستقل هر Item."""
         start, end = int(start), int(end)
         now = int(self.clock())
@@ -477,7 +530,13 @@ class HealthReportService:
         if end < start:
             raise ValueError("زمان پایان روند نمی‌تواند قبل از شروع باشد.")
 
+        phase_started = time.perf_counter()
         fleet_hosts = self.host_repository.get_hosts_by_group()
+        metrics = get_active_metrics()
+        if metrics is not None:
+            metrics.record_phase(
+                "hosts", (time.perf_counter() - phase_started) * 1000
+            )
         vehicle_options = [
             {
                 "id": str(host.get("host", "")),
@@ -508,6 +567,7 @@ class HealthReportService:
             str(host.get("hostid")): host for host in fleet_hosts
         }
         host_ids = [str(host["hostid"]) for host in fleet_hosts]
+        phase_started = time.perf_counter()
         items = self.report_repository.get_report_items(host_ids)
         selected_items = []
 
@@ -536,6 +596,12 @@ class HealthReportService:
             )
             selected_items.append(item)
 
+        if metrics is not None:
+            metrics.record_phase(
+                "items", (time.perf_counter() - phase_started) * 1000
+            )
+            metrics.selected_items = len(selected_items)
+
         if not selected_items:
             return result
 
@@ -545,6 +611,7 @@ class HealthReportService:
             )
         )
 
+        phase_started = time.perf_counter()
         intervals_by_item = {}
         last_data_by_item = {}
 
@@ -583,7 +650,17 @@ class HealthReportService:
                 format_time(max(clocks)) if clocks else None
             )
 
+        if metrics is not None:
+            metrics.record_phase(
+                "intervals", (time.perf_counter() - phase_started) * 1000
+            )
+        phase_started = time.perf_counter()
         apply_router_dependency(selected_items, intervals_by_item)
+        if metrics is not None:
+            metrics.record_phase(
+                "dependency", (time.perf_counter() - phase_started) * 1000
+            )
+        phase_started = time.perf_counter()
 
         rows = []
         for item in selected_items:
@@ -612,6 +689,11 @@ class HealthReportService:
             row.get("equipment", ""),
             row.get("itemid", ""),
         ))
+
+        if metrics is not None:
+            metrics.record_phase(
+                "rows", (time.perf_counter() - phase_started) * 1000
+            )
 
         result["rows"] = rows
         result["truncated"] = bool(truncated)

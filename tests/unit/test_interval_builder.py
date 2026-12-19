@@ -5,6 +5,7 @@ from application.reports.interval_builder import (
     build_range_intervals,
     item_status,
     duration_text,
+    _next_confirmed_statuses,
 )
 
 
@@ -16,6 +17,22 @@ class TestIntervalBuilder(unittest.TestCase):
             "_vehicle_id": "1050",
             "_vehicle_name": "Vehicle 1050",
         }
+
+    def test_next_confirmed_statuses_skips_unknown_segments(self):
+        segments = [
+            {"status": "problem"},
+            {"status": "unknown"},
+            {"status": "unknown"},
+            {"status": "healthy"},
+            {"status": "unknown"},
+            {"status": "problem"},
+            {"status": "unknown"},
+        ]
+
+        self.assertEqual(
+            _next_confirmed_statuses(segments),
+            ["healthy", "healthy", "healthy", "problem", "problem", None, None],
+        )
 
     def test_valid_baseline_and_status_transition(self):
         rows = build_intervals(
