@@ -46,11 +46,6 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 def build_acknowledgement_service(config=None, client=None):
-    """
-    سرویس ACK را با وابستگی‌های مشترک پروژه می‌سازد.
-
-    پارامتر config برای تزریق تنظیمات در آزمون‌ها قابل استفاده است.
-    """
     if config is None:
         config = load_config()
 
@@ -84,7 +79,6 @@ def build_acknowledgement_service(config=None, client=None):
 
 
 def build_report_service(config=None, client=None):
-    """سرویس گزارش را با Client و Repositoryهای مشترک می‌سازد."""
     if config is None:
         config = load_config()
 
@@ -101,7 +95,6 @@ def build_report_service(config=None, client=None):
 
 
 def build_fleet_service(config=None, client=None):
-    """سرویس فقط‌خواندنی ناوگان را با Client مشترک می‌سازد."""
     if config is None:
         config = load_config()
 
@@ -119,7 +112,6 @@ def build_fleet_service(config=None, client=None):
 
 
 def build_http_services(config=None):
-    """سرویس‌های HTTP را با یک ZabbixClient مشترک می‌سازد."""
     if config is None:
         config = load_config()
 
