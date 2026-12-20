@@ -172,205 +172,445 @@ Repositoryهای Zabbix با Client ساخته‌شده یا تزریق‌شده
 
 قالب داخلی و سیاست نگهداری این فایل‌ها در این ماژول تعریف نشده است.
 
-## ۹. بررسی توابع سازنده
+## ۹. توابع سازنده و قراردادهای اجرایی
+
+این بخش مستند یکپارچه چهار تابع فایل است. اطلاعات اختصاصی هر تابع، از جمله فراخواننده، ورودی‌ها، وابستگی‌ها، جریان اجرا، خروجی، آثار جانبی، خطاها، نحوه استفاده، آزمون‌ها و نکات نگهداری، در زیربخش همان تابع قرار گرفته است.
 
 ### ۹.۱. `build_acknowledgement_service`
+
+**هدف و مسئولیت**
+
+ساخت نمونه `AlertAcknowledgementService` و آماده‌سازی وابستگی‌های موردنیاز آن شامل Repositoryهای Zabbix، Outbox، ممیزی تأیید هشدار و Trapper Sender.
+
+این تابع عملیات تأیید هشدار یا ارسال پیام را اجرا نمی‌کند؛ مسئولیت آن ساخت و تزریق وابستگی‌هاست.
+
+**محل و شرایط فراخوانی**
+
+در جست‌وجوی ارجاعات کد پروژه، فراخوانی این تابع در `build_http_services` از همین فایل مشاهده شده است. مصرف‌کننده خارجی مستقیمی برای آن در محدوده جست‌وجوشده `app`، `interfaces` و `tests` پیدا نشده است.
+
+در مسیر ساخت سرویس‌های HTTP، تنظیمات و Client مشترک به این تابع تحویل داده می‌شوند.
+
+**ورودی‌ها و پارامترها**
 
 امضا:
 
 `build_acknowledgement_service(config=None, client=None)`
 
-مراحل اجرا:
+| پارامتر | وضعیت | رفتار |
+|---|---|---|
+| `config` | اختیاری | اگر `None` باشد، با `load_config()` بارگذاری می‌شود. |
+| `client` | اختیاری | اگر `None` باشد، با `ZabbixClient(config=config)` ساخته می‌شود. |
 
-1. اگر `config` ارسال نشده باشد، `load_config()` فراخوانی می‌شود.
-2. اگر `client` ارسال نشده باشد، `ZabbixClient(config=config)` ساخته می‌شود.
-3. سه Repository میزبان، Trigger و Event ساخته می‌شوند.
-4. Outbox از مسیر `run/acknowledgement_outbox.json` ساخته می‌شود.
-5. `AuditRepository` به مسیر `run/acknowledgement_audit.jsonl` متصل می‌شود.
-6. `AcknowledgementAudit` روی Repository ممیزی ساخته می‌شود.
-7. `ZabbixTrapperSender` ساخته می‌شود.
-8. همه وابستگی‌ها به `AlertAcknowledgementService` تزریق می‌شوند.
+برای این دو پارامتر اعتبارسنجی مستقلی در بدنه تابع وجود ندارد. اعتبار و ساختار تنظیمات به اجزایی وابسته است که آن‌ها را مصرف می‌کنند.
 
-**خروجی:** نمونه `AlertAcknowledgementService`.
+**وابستگی‌ها و منابع**
 
-ساخت Sender به معنی ارسال مقدار به Zabbix نیست؛ ارسال به اجرای عملیات سرویس وابسته است.
+| وابستگی | مسیر واقعی ماژول |
+|---|---|
+| `load_config` | `infrastructure/configuration/loader.py` |
+| `ZabbixClient` | `infrastructure/zabbix/client.py` |
+| `HostRepository` | `infrastructure/zabbix/repositories/host_repository.py` |
+| `TriggerRepository` | `infrastructure/zabbix/repositories/trigger_repository.py` |
+| `EventRepository` | `infrastructure/zabbix/repositories/event_repository.py` |
+| `AcknowledgementOutboxRepository` | `infrastructure/persistence/acknowledgement_outbox_repository.py` |
+| `AuditRepository` | `infrastructure/persistence/audit_repository.py` |
+| `AcknowledgementAudit` | `infrastructure/persistence/acknowledgement_audit.py` |
+| `ZabbixTrapperSender` | `infrastructure/zabbix/trapper_sender.py` |
+| `AlertAcknowledgementService` | `application/alerts/acknowledgement_service.py` |
+
+منابع مسیری این تابع:
+
+- `run/acknowledgement_outbox.json`
+- `run/acknowledgement_audit.jsonl`
+
+هر دو مسیر با `PROJECT_ROOT` ساخته می‌شوند. جزئیات قالب و عملیات فایل در Repositoryهای مربوط تعریف می‌شود، نه در این تابع.
+
+**جریان اجرای واقعی**
+
+1. اگر `config` برابر `None` باشد، `load_config()` اجرا می‌شود.
+2. اگر `client` برابر `None` باشد، یک `ZabbixClient` با تنظیمات دریافت‌شده ساخته می‌شود.
+3. `HostRepository`، `TriggerRepository` و `EventRepository` با همان Client ساخته می‌شوند.
+4. `AcknowledgementOutboxRepository` با مسیر Outbox ساخته می‌شود.
+5. `AuditRepository` به مسیر ممیزی تأیید هشدار متصل می‌شود.
+6. نمونه `AcknowledgementAudit` با Repository ممیزی ساخته می‌شود.
+7. نمونه `ZabbixTrapperSender` ساخته می‌شود.
+8. وابستگی‌ها با پارامترهای نام‌دار به `AlertAcknowledgementService` تزریق و نمونه حاصل بازگردانده می‌شود.
+
+**خروجی و نتیجه**
+
+خروجی، نمونه `AlertAcknowledgementService` است. این مقدار مستقیماً به فراخواننده برگردانده می‌شود و در `build_http_services` عضو اول Tuple خروجی را تشکیل می‌دهد.
+
+**آثار جانبی**
+
+- در صورت نیاز، تنظیمات و Client ساخته می‌شوند.
+- اشیای Repository، Audit و Sender ایجاد می‌شوند.
+- در بدنه تابع، عملیات صریح ارسال Trapper یا تأیید هشدار اجرا نمی‌شود.
+- در بدنه تابع، دستور مستقیم خواندن یا نوشتن فایل وجود ندارد.
+
+رفتار داخلی سازنده‌های وابسته، از جمله دسترسی احتمالی آن‌ها به فایل یا شبکه، از این تابع قابل نتیجه‌گیری نیست و باید در مستندات خودشان بررسی شود.
+
+**خطاها و شرایط مرزی**
+
+- خطای `load_config()` یا ساخت `ZabbixClient` در این تابع مهار نمی‌شود.
+- خطای ساخت هر Repository، Audit یا Sender به فراخواننده منتقل می‌شود.
+- برای مسیرهای Outbox و Audit، مدیریت خطای جداگانه‌ای در بدنه تابع وجود ندارد.
+- تابع بلوک `try/except` یا سازوکار بازیابی ندارد.
+- اگر `config` یا `client` تزریق‌شده ناقص یا نامعتبر باشند، رفتار نهایی به وابستگی مصرف‌کننده بستگی دارد.
+
+**نحوه استفاده**
+
+نمونه مطابق الگوی فراخوانی واقعی در `build_http_services`:
+
+```python
+acknowledgement_service = build_acknowledgement_service(
+    config=config,
+    client=client,
+)
+```
+
+در این حالت Client از قبل ساخته شده و بین سرویس‌های مجموعه HTTP به اشتراک گذاشته می‌شود.
+
+**آزمون‌ها**
+
+در جست‌وجوی ارجاعات تستی پروژه، آزمون مستقیمی برای نام این تابع پیدا نشده است. فایل `tests/integration/test_provisioning_flow.py` که در جست‌وجو پیدا شد، صرفاً از `PROJECT_ROOT` برای ساخت مسیر فایل تنظیمات نمونه استفاده می‌کند و آزمون این سازنده محسوب نمی‌شود.
+
+بنابراین پوشش مستقیم ساخت موفق سرویس، شکست ساخت وابستگی‌ها و رفتار Outbox و Audit برای این تابع در شواهد بررسی‌شده تأیید نشده است.
+
+**نکات نگهداری و توسعه**
+
+- تغییر پارامترهای `AlertAcknowledgementService` باید با تزریق وابستگی‌های این تابع هماهنگ شود.
+- تغییر مسیرهای Outbox یا Audit باید با `PROJECT_ROOT` و Repositoryهای مصرف‌کننده تطبیق داده شود.
+- تغییر امضا باید در `build_http_services` نیز بررسی شود.
+- ساخت `ZabbixTrapperSender` را نباید با اجرای ارسال Trapper یکسان دانست.
+- پیش از مستندسازی رفتار فایل یا شبکه، پیاده‌سازی داخلی وابستگی مربوط باید بررسی شود.
 
 ### ۹.۲. `build_report_service`
+
+**هدف و مسئولیت**
+
+ساخت نمونه `ReportService` و تزریق Repositoryهای میزبان و گزارش به آن. این تابع نقطه متمرکز ساخت وابستگی‌های زیرساختی سرویس گزارش است و منطق تولید گزارش را خودش اجرا نمی‌کند.
+
+**محل و شرایط فراخوانی**
+
+در جست‌وجوی ارجاعات کد پروژه، فراخوانی مشاهده‌شده در `build_http_services` از همین فایل است. مصرف‌کننده خارجی مستقیمی برای آن در محدوده جست‌وجوشده `app`، `interfaces` و `tests` پیدا نشده است.
+
+**ورودی‌ها و پارامترها**
 
 امضا:
 
 `build_report_service(config=None, client=None)`
 
-مراحل اجرا:
+| پارامتر | وضعیت | رفتار |
+|---|---|---|
+| `config` | اختیاری | اگر `None` باشد، با `load_config()` بارگذاری می‌شود. |
+| `client` | اختیاری | اگر `None` باشد، با `ZabbixClient(config=config)` ساخته می‌شود. |
 
-1. تنظیمات در صورت نیاز بارگذاری می‌شوند.
-2. Client در صورت نیاز ساخته می‌شود.
-3. `HostRepository` ساخته می‌شود.
-4. `ReportRepository` ساخته می‌شود.
-5. هر دو Repository به `ReportService` تزریق می‌شوند.
+در بدنه تابع اعتبارسنجی مستقل برای نوع یا محتوای این پارامترها وجود ندارد. اگر Client تزریق شود، ساخت Client جدید انجام نمی‌شود.
 
-**خروجی:** نمونه `ReportService`.
+**وابستگی‌ها و منابع**
 
-در این تابع `config` برای ساخت Client استفاده می‌شود؛ تنظیمات مستقیماً به `HostRepository` داده نشده است.
+| وابستگی | مسیر واقعی ماژول | نقش در این تابع |
+|---|---|---|
+| `load_config` | `infrastructure/configuration/loader.py` | تأمین تنظیمات در صورت نبود ورودی |
+| `ZabbixClient` | `infrastructure/zabbix/client.py` | Client مورد استفاده Repositoryها |
+| `HostRepository` | `infrastructure/zabbix/repositories/host_repository.py` | Repository میزبان |
+| `ReportRepository` | `infrastructure/zabbix/repositories/report_repository.py` | Repository داده‌های گزارش |
+| `ReportService` | `application/reports/service.py` | سرویس خروجی تابع |
+
+نکته مهم: در این تابع `config` برای ساخت Client استفاده می‌شود؛ به `HostRepository` یا `ReportRepository` مستقیماً ارسال نمی‌شود.
+
+**جریان اجرای واقعی**
+
+1. در صورت نبود `config`، تنظیمات بارگذاری می‌شود.
+2. در صورت نبود `client`، `ZabbixClient(config=config)` ساخته می‌شود.
+3. `HostRepository(client=client)` ساخته می‌شود.
+4. `ReportRepository(client=client)` ساخته می‌شود.
+5. هر دو Repository با پارامترهای نام‌دار به `ReportService` تزریق می‌شوند.
+6. نمونه سرویس بازگردانده می‌شود.
+
+**خروجی و نتیجه**
+
+خروجی یک نمونه `ReportService` است. در مسیر ساخت مجموعه HTTP، این مقدار عضو دوم Tuple خروجی `build_http_services` است.
+
+**آثار جانبی**
+
+- ممکن است تنظیمات و Client ساخته شوند.
+- اشیای دو Repository و سرویس گزارش ساخته می‌شوند.
+- در بدنه تابع، فراخوانی صریحی برای دریافت داده گزارش، اجرای Query یا نوشتن فایل وجود ندارد.
+- رفتار سازنده‌های وابسته، جدا از آنچه در این تابع فراخوانی شده، در این مستند قابل تأیید نیست.
+
+**خطاها و شرایط مرزی**
+
+- خطای بارگذاری تنظیمات یا ساخت Client مدیریت نمی‌شود.
+- خطای ساخت Repositoryها یا `ReportService` با `try/except` مهار نمی‌شود و به فراخواننده منتقل می‌شود.
+- ورودی‌های تزریق‌شده اعتبارسنجی نمی‌شوند؛ ناسازگاری آن‌ها هنگام استفاده در وابستگی‌ها ممکن است آشکار شود.
+- اگر `client` ارسال شود، تابع آن را بدون ساخت Client جدید به هر دو Repository می‌دهد.
+
+**نحوه استفاده**
+
+نمونه مطابق مصرف واقعی:
+
+```python
+report_service = build_report_service(
+    config=config,
+    client=client,
+)
+```
+
+در این الگو تنظیمات و Client مجموعه HTTP به تابع داده می‌شوند تا Client مشترک باقی بماند.
+
+**آزمون‌ها**
+
+در جست‌وجوی ارجاعات تستی پروژه، آزمون مستقیمی برای نام این تابع پیدا نشده است. بنابراین سناریوهای ساخت موفق، تزریق Client، بارگذاری تنظیمات پیش‌فرض و شکست ساخت وابستگی‌ها به‌عنوان پوشش تست تأییدشده گزارش نمی‌شوند.
+
+**نکات نگهداری و توسعه**
+
+- تغییر امضای `ReportService` یا پارامترهای Repositoryها باید در این تابع بازبینی شود.
+- اگر به `HostRepository` نیاز جدیدی برای دریافت تنظیمات داده شود، باید صریحاً در این تابع اعمال و مستند شود؛ نسخه فعلی `config` را به آن نمی‌دهد.
+- تغییر ترتیب یا نام پارامترهای تزریق‌شده باید با سازنده واقعی سرویس تطبیق داده شود.
+- تغییر امضای این تابع باید در `build_http_services` نیز بررسی شود.
 
 ### ۹.۳. `build_fleet_service`
+
+**هدف و مسئولیت**
+
+ساخت `FleetService` و اتصال Repository میزبان و `HealthService` به آن. این تابع ترکیب وابستگی‌های موردنیاز سرویس ناوگان را انجام می‌دهد و منطق محاسبه سلامت را در خود پیاده‌سازی نمی‌کند.
+
+**محل و شرایط فراخوانی**
+
+در جست‌وجوی ارجاعات کد پروژه، فراخوانی مشاهده‌شده در `build_http_services` از همین فایل است. مصرف‌کننده خارجی مستقیمی برای آن در محدوده جست‌وجوشده `app`، `interfaces` و `tests` پیدا نشده است.
+
+**ورودی‌ها و پارامترها**
 
 امضا:
 
 `build_fleet_service(config=None, client=None)`
 
-مراحل اجرا:
+| پارامتر | وضعیت | رفتار |
+|---|---|---|
+| `config` | اختیاری | اگر `None` باشد، با `load_config()` بارگذاری می‌شود. |
+| `client` | اختیاری | اگر `None` باشد، با `ZabbixClient(config=config)` ساخته می‌شود. |
 
-1. تنظیمات در صورت نیاز بارگذاری می‌شوند.
-2. Client در صورت نیاز ساخته می‌شود.
-3. `HostRepository` با `client` و `config` ساخته می‌شود.
-4. `HealthRepository` با Client ساخته می‌شود.
-5. `HealthService` با Health Repository ساخته می‌شود.
-6. Host Repository و Health Service به `FleetService` تزریق می‌شوند.
+اعتبارسنجی مستقلی برای نوع یا محتوای پارامترها در بدنه تابع وجود ندارد.
 
-**خروجی:** نمونه `FleetService`.
+**وابستگی‌ها و منابع**
+
+| وابستگی | مسیر واقعی ماژول | نقش در این تابع |
+|---|---|---|
+| `load_config` | `infrastructure/configuration/loader.py` | بارگذاری تنظیمات پیش‌فرض |
+| `ZabbixClient` | `infrastructure/zabbix/client.py` | Client مورد استفاده Repositoryها |
+| `HostRepository` | `infrastructure/zabbix/repositories/host_repository.py` | دسترسی به میزبان‌ها؛ با دریافت config |
+| `HealthRepository` | `infrastructure/zabbix/repositories/health_repository.py` | تأمین داده سرویس سلامت |
+| `HealthService` | `application/health/service.py` | لایه سرویس سلامت |
+| `FleetService` | `application/fleet/service.py` | سرویس خروجی تابع |
+
+**جریان اجرای واقعی**
+
+1. اگر `config` ارسال نشده باشد، تنظیمات با `load_config()` بارگذاری می‌شود.
+2. اگر `client` ارسال نشده باشد، `ZabbixClient(config=config)` ساخته می‌شود.
+3. `HostRepository(client=client, config=config)` ساخته می‌شود.
+4. `HealthRepository(client=client)` ساخته می‌شود.
+5. `HealthService(repository=health_repository)` ساخته می‌شود.
+6. `FleetService` با `host_repository` و `health_service` ساخته و بازگردانده می‌شود.
+
+**خروجی و نتیجه**
+
+خروجی یک نمونه `FleetService` است. `HealthService` به‌صورت داخلی به آن تزریق می‌شود و عضو مستقل خروجی این تابع نیست. در مجموعه HTTP، `FleetService` عضو سوم Tuple خروجی `build_http_services` است.
+
+**آثار جانبی**
+
+- ممکن است تنظیمات و Client ساخته شوند.
+- اشیای Repository و سرویس‌های Application ساخته و به یکدیگر متصل می‌شوند.
+- در بدنه تابع، عملیات صریح دریافت داده سلامت یا ناوگان اجرا نمی‌شود.
+- رفتار سازنده‌های وابسته در این مستند قابل تعمیم نیست.
+
+**خطاها و شرایط مرزی**
+
+- خطاهای بارگذاری تنظیمات، ساخت Client، Repositoryها یا سرویس‌ها در این تابع مدیریت نمی‌شوند.
+- پارامترهای تزریق‌شده اعتبارسنجی مستقل ندارند.
+- در صورت ناسازگاری تنظیمات یا Client، خطا ممکن است هنگام ساخت وابستگی یا استفاده بعدی از آن رخ دهد.
+- تابع مسیر جایگزین یا بازیابی برای شکست ساخت وابستگی‌ها ندارد.
+
+**نحوه استفاده**
+
+نمونه مطابق مصرف واقعی:
+
+```python
+fleet_service = build_fleet_service(
+    config=config,
+    client=client,
+)
+```
+
+ارسال Client مشترک باعث می‌شود Repositoryهای ساخته‌شده در این تابع از همان نمونه استفاده کنند.
+
+**آزمون‌ها**
+
+در جست‌وجوی ارجاعات تستی پروژه، آزمون مستقیمی برای نام این تابع پیدا نشده است. در نتیجه پوشش مستقیم ساخت `FleetService`، تزریق `HealthRepository` و مسیرهای شکست ساخت در شواهد بررسی‌شده تأیید نشده است.
+
+**نکات نگهداری و توسعه**
+
+- قرارداد سازنده `FleetService` و `HealthService` باید با تزریق فعلی هماهنگ بماند.
+- `config` به `HostRepository` داده می‌شود، اما به `HealthRepository` داده نمی‌شود؛ تغییر این رفتار باید آگاهانه و بر اساس قرارداد Repository انجام شود.
+- تغییر امضا باید در `build_http_services` و مصرف‌کنندگان آن بررسی شود.
+- جزئیات پردازش سلامت باید در مستندات سرویس‌ها و Repositoryهای مربوط نگهداری شود، نه در این مستند.
 
 ### ۹.۴. `build_http_services`
 
-امضا:
+**هدف و مسئولیت**
 
-`build_http_services(config=None)`
+ساخت و تجمیع سرویس‌هایی که لایه HTTP برای پاسخ‌گویی به درخواست‌ها نیاز دارد. این تابع یک `ZabbixClient` می‌سازد و آن را در سرویس‌های اصلی و Repositoryهای مرتبط به اشتراک می‌گذارد؛ سپس سرویس‌های تاریخچه هشدار، اعلان مشروط و مدیریت خودرو را نیز آماده می‌کند.
 
-این تابع نقطه تجمیع سرویس‌های موردنیاز HTTP است.
+این تابع خود HTTP Server را ایجاد یا راه‌اندازی نمی‌کند.
 
-ابتدا تنظیمات را در صورت نیاز بارگذاری می‌کند و سپس یک `ZabbixClient` می‌سازد.
+**محل و شرایط فراخوانی**
 
-همان Client به سه تابع سازنده ACK، گزارش و ناوگان تزریق می‌شود. در ادامه سرویس تاریخچه هشدارها ساخته می‌شود و در صورت فعال بودن Bale، زنجیره اعلان نیز ایجاد می‌شود.
+در جست‌وجوی ارجاعات کد پروژه، مصرف‌کننده خارجی این تابع `interfaces/http/app.py` است: تابع `create_server` آن را فراخوانی می‌کند، Tuple خروجی را باز می‌کند و اعضا را به `create_notification_handler` تحویل می‌دهد.
 
-در انتها سرویس مدیریت خودرو با استفاده از `VehicleManagementService.build` و با دریافت تنظیمات، Client و Fleet Service ساخته می‌شود.
-
-## ۱۰. اشتراک Client و ساخت سرویس‌های HTTP
-
-### ۱۰.۱. اشتراک `ZabbixClient`
-
-در `build_http_services` فقط یک Client ساخته می‌شود:
-
-`client = ZabbixClient(config=config)`
-
-این نمونه به توابع زیر تزریق می‌شود:
+در همین فایل، این تابع سه سازنده دیگر را نیز فراخوانی می‌کند:
 
 - `build_acknowledgement_service`
 - `build_report_service`
 - `build_fleet_service`
 
-همچنین Repositoryهای سرویس تاریخچه هشدارها و سرویس اعلان از همین Client استفاده می‌کنند.
+**ورودی‌ها و پارامترها**
 
-این طراحی وابستگی‌های Zabbix را در محدوده مجموعه سرویس‌های HTTP مشترک می‌سازد.
+امضا:
 
-### ۱۰.۲. ساخت سرویس تاریخچه هشدارها
+`build_http_services(config=None)`
 
-`AlertsHistoryService` با این وابستگی‌ها ساخته می‌شود:
+| پارامتر | وضعیت | رفتار |
+|---|---|---|
+| `config` | اختیاری | اگر `None` باشد، با `load_config()` بارگذاری می‌شود. |
 
-- `HostRepository(client=client, config=config)`
-- `TriggerRepository(client=client)`
-- `EventRepository(client=client)`
-- `AuditRepository` متصل به فایل ممیزی ACK
+تابع پارامتر `client` ندارد؛ بنابراین امکان تزریق مستقیم Client از فراخواننده وجود ندارد. Client داخل تابع ساخته می‌شود. اعتبارسنجی مستقل برای ساختار کلی `config` در این تابع تعریف نشده است.
 
-بنابراین مسیر ممیزی مورد استفاده این سرویس با مسیر ممیزی تأیید هشدار مشترک است.
+**وابستگی‌ها و منابع**
 
-### ۱۰.۳. شرط ساخت سرویس اعلان Bale
+| وابستگی | مسیر واقعی ماژول | نقش |
+|---|---|---|
+| `load_config` | `infrastructure/configuration/loader.py` | بارگذاری تنظیمات |
+| `ZabbixClient` | `infrastructure/zabbix/client.py` | Client مشترک این مجموعه |
+| سه تابع سازنده دیگر | همین فایل | ساخت ACK، گزارش و ناوگان |
+| `AlertsHistoryService` | `application/alerts/history_service.py` | سرویس تاریخچه هشدار |
+| `HostRepository` | `infrastructure/zabbix/repositories/host_repository.py` | دسترسی به میزبان‌ها |
+| `TriggerRepository` | `infrastructure/zabbix/repositories/trigger_repository.py` | دسترسی به Triggerها |
+| `EventRepository` | `infrastructure/zabbix/repositories/event_repository.py` | دسترسی به Eventها |
+| `AuditRepository` | `infrastructure/persistence/audit_repository.py` | اتصال به فایل‌های ممیزی |
+| `NotificationAudit` | `infrastructure/notifications/audit.py` | ممیزی اعلان |
+| `BaleProvider` | `infrastructure/notifications/providers/bale.py` | Provider اعلان Bale |
+| `NotificationService` | `application/notifications/service.py` | سرویس کاربردی اعلان |
+| `VehicleProblemService` | `application/notifications/problem_service.py` | سرویس اطلاعات مشکلات خودرو |
+| `VehicleNotificationService` | `application/notifications/vehicle_service.py` | سرویس اعلان خودرو |
+| `VehicleManagementService` | `application/vehicles/management_service.py` | ساخت سرویس مدیریت خودرو |
 
-ابتدا تنظیمات Bale از بخش `notifications` خوانده می‌شود. اگر مقدار `notifications` یک دیکشنری نباشد، دیکشنری خالی در نظر گرفته می‌شود.
+منابع فایل این تابع:
 
-سپس شرط زیر بررسی می‌شود:
+- `run/acknowledgement_audit.jsonl` برای Repository ممیزی سرویس تاریخچه هشدارها
+- `run/notification_audit.jsonl` برای ممیزی اعلان، فقط در صورت فعال بودن Bale
 
-`bale_config.get("enabled", False)`
+**جریان اجرای واقعی**
 
-اگر این مقدار درست باشد، اجزای زیر ساخته می‌شوند:
+1. اگر `config` برابر `None` باشد، `load_config()` اجرا می‌شود.
+2. یک نمونه `ZabbixClient(config=config)` ساخته می‌شود.
+3. سازنده ACK، گزارش و ناوگان با همان `config` و همان Client فراخوانی می‌شوند.
+4. `AlertsHistoryService` ساخته می‌شود و به آن `HostRepository(client=client, config=config)`، `TriggerRepository(client=client)`، `EventRepository(client=client)` و `AuditRepository` متصل به فایل ممیزی ACK تزریق می‌شود.
+5. متغیر `notification_service` ابتدا برابر `None` قرار می‌گیرد.
+6. تنظیمات Bale از `config["notifications"]["bale"]` به‌صورت امن نسبت به غیر-dict بودن بخش `notifications` استخراج می‌شود. اگر `notifications` دیکشنری نباشد، دیکشنری خالی جایگزین می‌شود. برای `bale` نیز مقدار پیش‌فرض دیکشنری خالی است.
+7. اگر `bale_config.get("enabled", False)` درست باشد، Repository ممیزی اعلان و `NotificationAudit` ساخته می‌شوند.
+8. `BaleProvider` با `token`، `chat_id` و `timeout` ساخته می‌شود. مقدار پیش‌فرض `timeout` برابر ۱۵ است.
+9. `NotificationService` با Provider و Audit ساخته می‌شود.
+10. `VehicleProblemService` با Repositoryهای میزبان، Trigger و Event ساخته می‌شود؛ سپس به همراه `NotificationService` و `FleetService` به `VehicleNotificationService` تزریق می‌شود.
+11. `VehicleManagementService.build(config=config, client=client, fleet_service=fleet_service)` فراخوانی می‌شود.
+12. Tuple شش‌عضوی سرویس‌ها با ترتیب مشخص بازگردانده می‌شود.
 
-1. `AuditRepository` متصل به `run/notification_audit.jsonl`
-2. `NotificationAudit`
-3. `BaleProvider`
-4. `NotificationService`
-5. `VehicleProblemService`
-6. `VehicleNotificationService`
+**خروجی و قرارداد مصرف‌کننده**
 
-پارامترهای Provider:
+خروجی یک Tuple شش‌عضوی با ترتیب زیر است:
 
-| پارامتر | منبع |
-|---|---|
-| `token` | `bale_config["token"]` |
-| `chat_id` | `bale_config["chat_id"]` |
-| `timeout` | `bale_config.get("timeout", 15)` |
-
-در صورت فعال‌بودن Bale، نبودن کلیدهای الزامی `token` یا `chat_id` می‌تواند هنگام ساخت Provider باعث `KeyError` شود.
-
-اگر Bale فعال نباشد، `notification_service` برابر `None` باقی می‌ماند و زنجیره اعلان ساخته نمی‌شود.
-
-## ۱۱. خروجی `build_http_services`
-
-خروجی تابع یک Tuple شش‌عضوی با ترتیب ثابت زیر است:
-
-| اندیس | مقدار بازگشتی | نوع مورد انتظار |
+| اندیس | نام مقدار | مقدار بازگشتی |
 |---:|---|---|
-| ۰ | `acknowledgement_service` | `AlertAcknowledgementService` |
-| ۱ | `report_service` | `ReportService` |
-| ۲ | `fleet_service` | `FleetService` |
-| ۳ | `alerts_history_service` | `AlertsHistoryService` |
-| ۴ | `notification_service` | `VehicleNotificationService` یا `None` |
-| ۵ | `vehicle_management_service` | سرویس مدیریت خودرو |
+| ۰ | `acknowledgement_service` | نمونه `AlertAcknowledgementService` |
+| ۱ | `report_service` | نمونه `ReportService` |
+| ۲ | `fleet_service` | نمونه `FleetService` |
+| ۳ | `alerts_history_service` | نمونه `AlertsHistoryService` |
+| ۴ | `notification_service` | نمونه `VehicleNotificationService` یا `None` |
+| ۵ | `vehicle_management_service` | نتیجه `VehicleManagementService.build(...)` |
 
-عضو پنجم در حالت غیرفعال بودن اعلان Bale مقدار `None` دارد. کد مصرف‌کننده باید این حالت را در نظر بگیرد.
+ترتیب Tuple بخشی از قرارداد مصرف‌کننده است. در `interfaces/http/app.py`، تابع `create_server` همین شش مقدار را با همین ترتیب باز می‌کند و به `create_notification_handler` می‌دهد. تغییر ترتیب یا تعداد اعضا باید هم‌زمان در مصرف‌کننده بازبینی شود.
 
-ترتیب اعضای Tuple بخشی از قرارداد عملی این تابع است. تغییر آن می‌تواند مصرف‌کننده‌هایی را که از بازکردن Tuple استفاده می‌کنند دچار خطا کند.
+`HealthService`، `NotificationService` و `VehicleProblemService` عضو مستقل Tuple نیستند؛ آن‌ها درون زنجیره وابستگی‌ها استفاده می‌شوند.
 
-## ۱۲. خطاها و محدودیت‌های قابل مشاهده
+**آثار جانبی**
 
-| وضعیت | نتیجه قابل انتظار از کد فعلی |
-|---|---|
-| خطا در `load_config` | خطا به فراخواننده منتقل می‌شود |
-| خطا در ساخت Client یا Repository | ساخت زنجیره متوقف می‌شود |
-| فعال‌بودن Bale بدون `token` | احتمال `KeyError` |
-| فعال‌بودن Bale بدون `chat_id` | احتمال `KeyError` |
-| غیرفعال بودن Bale | سرویس اعلان `None` خواهد بود |
-| تغییر ساختار مسیر پروژه | مقدار `PROJECT_ROOT` باید دوباره بررسی شود |
+- ممکن است تنظیمات بارگذاری شوند.
+- یک Client ساخته می‌شود و در چند Repository و سرویس به اشتراک گذاشته می‌شود.
+- اشیای سرویس و Repository ساخته می‌شوند.
+- در صورت فعال بودن Bale، Provider و زنجیره سرویس اعلان نیز ساخته می‌شوند.
+- در بدنه تابع، HTTP Server، Thread یا Worker ساخته یا راه‌اندازی نمی‌شود.
+- عملیات صریح ارسال اعلان در این تابع فراخوانی نشده است؛ ساخت Provider و سرویس به معنی ارسال پیام نیست.
+- دسترسی واقعی به فایل یا شبکه در سازنده‌های وابسته باید جداگانه بررسی شود؛ این تابع به‌تنهایی عملیات خواندن/نوشتن یا درخواست API را صریحاً اجرا نمی‌کند.
 
-در این فایل برای خطاهای ساخت وابستگی‌ها مدیریت خطای اختصاصی یا سازوکار بازیابی تعریف نشده است.
+**خطاها و شرایط مرزی**
 
-## ۱۳. ملاحظات آزمون و نگهداری
+- خطای `load_config()` یا ساخت `ZabbixClient` مدیریت نمی‌شود.
+- خطای ساخت هر سرویس یا Repository در مسیر اجرا، کل ساخت مجموعه را متوقف می‌کند و در این تابع مهار نمی‌شود.
+- اگر بخش `notifications` دیکشنری نباشد، تنظیمات Bale به‌صورت دیکشنری خالی در نظر گرفته می‌شود و زنجیره اعلان فعال نخواهد شد، مگر اینکه ساختار معتبر دیگری در همان ورودی فراهم باشد.
+- اگر Bale فعال باشد ولی کلید `token` یا `chat_id` موجود نباشد، دسترسی با براکت به کلیدهای مفقود می‌تواند `KeyError` ایجاد کند.
+- اگر کلید `enabled` وجود نداشته باشد، مقدار پیش‌فرض `False` است و سرویس اعلان ساخته نمی‌شود.
+- اگر Bale غیرفعال باشد، عضو پنجم Tuple برابر `None` باقی می‌ماند.
+- تابع برای شکست ساخت بخشی از سرویس‌ها، خروجی ناقص یا بازیابی مرحله‌ای تعریف نکرده است.
 
-### ۱۳.۱. آزمون‌پذیری
+**نحوه استفاده**
 
-سه تابع `build_acknowledgement_service`، `build_report_service` و `build_fleet_service` پارامترهای اختیاری `config` و `client` دارند؛ بنابراین در آزمون‌ها می‌توان تنظیمات و Client جایگزین را مستقیماً به آن‌ها تزریق کرد.
+مصرف‌کننده واقعی در `interfaces/http/app.py` خروجی را به این شکل باز می‌کند:
 
-در صورت ارسال‌نشدن `config`، تنظیمات با `load_config()` بارگذاری می‌شود و در صورت ارسال‌نشدن `client`، Client جدید ساخته می‌شود.
+```python
+(
+    acknowledgement_service,
+    report_service,
+    fleet_service,
+    alerts_history_service,
+    notification_service,
+    vehicle_management_service,
+) = build_http_services()
+```
 
-`build_http_services` فقط پارامتر `config` را می‌پذیرد و `ZabbixClient` را داخل خودش می‌سازد؛ امکان تزریق مستقیم Client به این تابع وجود ندارد. بنابراین آزمون آن باید ساخت Client و وابستگی‌های مرتبط را کنترل یا جایگزین کند.
+سپس این مقادیر را به `create_notification_handler` تحویل می‌دهد. چون تابع Client را خودش می‌سازد، برای کنترل Client در آزمون باید ساخت Client و وابستگی‌های ساخته‌شده درون تابع جایگزین یا کنترل شوند؛ امضای فعلی نقطه تزریق مستقیم Client ندارد.
 
-توجه: `VehicleManagementService.build` در داخل `build_http_services` با دریافت `config`، `client` و `fleet_service` فراخوانی می‌شود؛ این موضوع به معنی امکان تزریق مستقیم Client به خود `build_http_services` نیست.
-### ۱۳.۲. هنگام تغییر سازنده‌ها
+**آزمون‌ها**
 
-در تغییر هر تابع موارد زیر بررسی شوند:
+در جست‌وجوی ارجاعات تستی پروژه، آزمون مستقیمی برای نام این تابع پیدا نشده است. فایل `tests/integration/test_provisioning_flow.py` که در جست‌وجو یافت شد، فقط از `PROJECT_ROOT` برای مسیر تنظیمات نمونه استفاده می‌کند و آزمون `build_http_services` نیست.
 
-- امضای سازنده سرویس Application
-- پارامترهای موردنیاز Repositoryها
-- استفاده از Client مشترک
-- مسیر فایل‌های Outbox و Audit
-- قرارداد خروجی تابع
-- آزمون‌های سازنده و مصرف‌کننده آن
+بنابراین آزمون مستقیم موارد زیر در شواهد بررسی‌شده تأیید نشده است:
 
-### ۱۳.۳. نکات عملیاتی
+- ترتیب و تعداد اعضای Tuple
+- اشتراک یک نمونه Client میان سرویس‌ها
+- رفتار Bale در حالت فعال و غیرفعال
+- نبود `token` یا `chat_id`
+- شکست ساخت هر یک از سرویس‌ها
+- قرارداد تحویل Tuple به `create_notification_handler`
 
-- این فایل سرویس‌ها را می‌سازد، اما HTTP Server یا Worker را راه‌اندازی نمی‌کند.
-- ساخت Provider به معنی ارسال موفق اعلان نیست.
-- غیرفعال بودن Bale به معنی بازگرداندن `None` برای سرویس اعلان است.
-- مسیرهای ذخیره‌سازی به ریشه محاسبه‌شده پروژه متکی‌اند.
+این موارد سناریوهای قابل بررسی برای آزمون‌های آینده‌اند و نباید به‌عنوان تست موجود معرفی شوند.
 
-## ۱۴. موارد خارج از محدوده این مستند
+**نکات نگهداری و توسعه**
 
-موارد زیر باید در مستند مستقل اجزای مربوط بررسی شوند:
+- ترتیب و تعداد اعضای Tuple باید با بازکردن خروجی در `interfaces/http/app.py` هماهنگ بماند.
+- تغییر امضای هر یک از سه سازنده داخلی باید در فراخوانی آن‌ها در همین تابع اعمال شود.
+- تغییر ساختار تنظیمات Bale باید با شرط استخراج `bale_config` و کلیدهای `enabled`، `token`، `chat_id` و `timeout` هماهنگ شود.
+- تغییر مسیر فایل‌های ممیزی باید هم در سازنده‌های مربوط و هم در مستندات Repositoryها بررسی شود.
+- برای تزریق مستقیم Client به این تابع، تغییر امضای آن لازم است؛ چنین قابلیتی در پیاده‌سازی فعلی وجود ندارد.
+- چرخه عمر HTTP Server در `interfaces/http/app.py` قرار دارد و نباید به این تابع نسبت داده شود.
 
-- جزئیات ارتباط و احراز هویت `ZabbixClient`
-- رفتار و قرارداد متدهای Repositoryها
+## ۱۰. محدوده و موارد نیازمند بررسی مستقل
+
+این فایل وظیفه ساخت و اتصال وابستگی‌ها را بر عهده دارد. جزئیات رفتار داخلی اجزای زیر در این فایل تعریف نشده و باید در مستندات مستقل آن‌ها بررسی شود:
+
+- ارتباط، احراز هویت و چرخه عمر `ZabbixClient`
+- رفتار متدها و قرارداد داده Repositoryها
 - قالب و سیاست نگهداری فایل‌های Outbox و Audit
-- منطق داخلی تأیید هشدار
-- منطق گزارش و سلامت ناوگان
-- رفتار واقعی ارسال اعلان توسط Bale Provider
-- محل فراخوانی `build_http_services` و چرخه عمر سرویس‌های HTTP
+- منطق داخلی تأیید هشدار، گزارش و سلامت ناوگان
+- رفتار واقعی ارسال اعلان در `BaleProvider` و سرویس‌های اعلان
+- جزئیات ساخت سرویس مدیریت خودرو
+- چرخه عمر HTTP Server و Handler در `interfaces/http/app.py`
 
-این اجزا در این فایل ساخته یا به هم متصل می‌شوند، اما پیاده‌سازی داخلی آن‌ها در `container.py` قرار ندارد.
