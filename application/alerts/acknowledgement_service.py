@@ -1,25 +1,4 @@
 # -*- coding: utf-8 -*-
-"""
-مسئولیت: هماهنگی ایمن و قابل‌بازیابی تأیید هشدارهای Reboot و Overnight.
-وظایف:
-- اعتبارسنجی خودرو، نوع هشدار و هویت تأییدکننده
-- یافتن Host و Trigger متناظر
-- ثبت قصد عملیات در Outbox پیش از ACK
-- بازیابی ACK از تاریخچه Eventهای Zabbix
-- جلوگیری از ACK تکراری پس از توقف یا خطای پردازش
-- بازیابی مستقل ارسال معوق Trapper حتی پس از بسته‌شدن Problem
-- جلوگیری از ارسال Trapper در ACK ناقص یا نتیجه مبهم
-- ثبت Audit برای Eventهای تأییدشده
-وابستگی‌ها:
-- HostRepository، TriggerRepository، EventRepository
-- AcknowledgementOutboxRepository، AcknowledgementAudit
-- ZabbixTrapperSender
-محدودیت‌ها:
-- نتیجه مبهم ACK به بررسی دستی منتقل می‌شود.
-- Event ثبت‌شده در Outbox مجدداً ACK نمی‌شود.
-- خطای Trapper باعث تکرار ACK نخواهد شد.
-- این سرویس به‌تنهایی Worker یا زمان‌بندی ایجاد نمی‌کند.
-"""
 
 import time
 

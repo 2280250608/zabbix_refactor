@@ -1,29 +1,4 @@
 # -*- coding: utf-8 -*-
-"""
-مسئولیت: هماهنگی تشخیص هشدارهای Reboot و Overnight ناوگان.
-
-وظایف:
-- کشف خودروهای فعال و Host متناظر آن‌ها در Zabbix
-- دریافت Triggerهای اختصاصی هشدار ناوگان و Problemهای فعال
-- دریافت Uptime و اجرای سیاست Domain
-- ثبت نمونه‌های جدید و نگهداری هشدارهای تشخیص‌داده‌شده ولی ارسال‌نشده
-- ارائه وضعیت هشدارهای فعال بر اساس Problemهای واقعی Zabbix
-
-وابستگی‌ها:
-- HostRepository
-- TriggerRepository
-- EventRepository
-- RouterUptimeService
-- RebootAlertStateRepository
-- domain.alerts.reboot_policy
-
-محدودیت‌ها:
-- فقط خواندن از Zabbix انجام می‌دهد.
-- هیچ Eventای را تأیید نمی‌کند.
-- هیچ Trapper یا پیام اعلانی ارسال نمی‌کند.
-- نشانگر ارسال موفق هشدار را تغییر نمی‌دهد.
-- فیلدهای ناشناخته وضعیت قبلی را حفظ می‌کند.
-"""
 
 from application.equipment.uptime_service import RouterUptimeService
 from domain.alerts.reboot_policy import evaluate_reboot_alerts
@@ -82,10 +57,6 @@ class RebootAlertService:
 
     @staticmethod
     def _preserve_unsent_markers(record, previous_record):
-        """
-        سیاست Domain نامزد هشدار را تشخیص می‌دهد؛
-        تا پیش از ارسال موفق، نشانگر ارسال‌شده نباید تغییر کند.
-        """
         for field in (
             "last_reboot_alert_boot",
             "last_overnight_alert_boot",
@@ -113,12 +84,6 @@ class RebootAlertService:
         return record
 
     def run_once(self):
-        """
-        یک چرخه خواندنی اجرا می‌کند.
-
-        خطاهای Repository یا دریافت اطلاعات متوقف‌کننده چرخه هستند
-        و به‌صورت پنهانی نادیده گرفته نمی‌شوند.
-        """
         vehicle_ids = self.host_repository.get_active_vehicle_ids()
 
         hosts = []
