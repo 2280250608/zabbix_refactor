@@ -42,7 +42,7 @@
 - frontend/adapters: اتصال به محیط مستقل و Zabbix
 - deployment: نصب، سرویس‌ها و مهاجرت
 - config: تنظیمات
-- scripts: ابزارهای اجرایی
+- ابزارهای اجرایی و تشخیصی باید در جایگاه معماری مشخص و متناسب با مسئولیتشان پیاده‌سازی شوند؛ پوشه عمومی scripts در ساختار مقصد وجود ندارد.
 - tests: آزمون‌ها
 - docs: مستندات
 
@@ -86,14 +86,14 @@
 | deployment/validate_access_policy_v3.py | application/access/validation/ | تاریخی؛ عدم انتقال اجرایی |
 | deployment/validate_access_policy_multi.py | application/access/validation/ | نسخه اصلی نامزد؛ نیازمند تأیید |
 | deployment/migrate_access_policy_to_multi_role.py | deployment/migrations/ | انتقال |
-| deployment/discover_zabbix.py | interfaces/cli/ | انتقال ابزار کشف |
-| deployment/check_snmp_1050.py | scripts/diagnostics/ | ابزار تشخیصی |
-| deployment/inspect_zabbix_access_paths.py | scripts/diagnostics/ | ابزار تشخیصی |
+| deployment/discover_zabbix.py | — | هنوز منتقل نشده؛ در صورت نیاز، پیاده‌سازی آینده به‌صورت CLI مستقل بررسی شود |
+| deployment/check_snmp_1050.py | — | انتقال اجرایی انجام نشده؛ نیازمند بررسی و تصمیم‌گیری مستقل در صورت نیاز |
+| deployment/inspect_zabbix_access_paths.py | — | انتقال اجرایی انجام نشده؛ نیازمند بررسی و تصمیم‌گیری مستقل در صورت نیاز |
 | deployment/setup_router_alerts.py | deployment/ | انتقال |
 | deployment/install_fleet_dashboard_module.py | deployment/installers/ | بازطراحی |
 | deployment/register_fleet_dashboard_module.py | deployment/installers/ | بررسی |
-| docs/send_document_parts.py | scripts/documentation/ | بررسی و انتقال |
-| scripts/camera_snapshot_check.py | scripts/ و رابط External Check | بررسی قرارداد اجرایی |
+| docs/send_document_parts.py | — | انتقال اجرایی به مقصد انجام نشده؛ نیازمند بررسی مستقل |
+| scripts/camera_snapshot_check.py | workers/camera_snapshot/ و interfaces/cli/camera_snapshot.py | اسکلت قدیمی؛ جایگزین‌شده با Worker مستقل و سرویس systemd |
 
 ## ۵. فایل‌های خاص
 
